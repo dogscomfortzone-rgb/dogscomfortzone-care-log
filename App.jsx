@@ -1831,3 +1831,513 @@ export default function App() {
                     special_care: prev.special_care.map((x) => (x === item ? renamed : x)),
                   }));
                 } else {
+                  setEditForm((prev) => ({
+                    ...prev,
+                    special_care: prev.special_care.includes(item)
+                      ? prev.special_care.filter((x) => x !== item)
+                      : [...prev.special_care, item],
+                  }));
+                }
+              }}
+              onUpdateOptions={(updated) => {
+                setSpecialCares(updated);
+                syncCustomOption('special_cares', updated);
+              }}
+            />
+
+            {/* 照片／影片管理區：刪除現有圖影 + 補傳新圖影 */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-[#5C4938]">
+                  照片／影片管理（現有 {(editForm.media_files?.length || 0) + editPendingFiles.length} 筆）
+                </span>
+                <label className="text-xs px-3 py-1 rounded-full bg-[#EFE7DC] text-[#7C5E44] font-bold cursor-pointer hover:bg-[#E5D9C8] flex items-center gap-1">
+                  <Camera className="w-3.5 h-3.5" /> + 補傳照片/影片
+                  <input
+                    type="file"
+                    multiple
+                    accept="image/*,video/*"
+                    onChange={handleEditFileSelect}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+
+              {(editForm.media_files?.length > 0 || editPendingFiles.length > 0) ? (
+                <div className="grid grid-cols-3 gap-2">
+                  {(editForm.media_files || []).map((m, idx) => (
+                    <div key={`old-${idx}`} className="relative aspect-square rounded-xl overflow-hidden bg-black/5 border border-[#E3D7C6]">
+                      {m.type === 'video' ? (
+                        <video src={m.url} className="w-full h-full object-cover" />
+                      ) : (
+                        <img src={m.url} alt="" className="w-full h-full object-cover" />
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => removeExistingEditMedia(idx)}
+                        title="刪除此張"
+                        className="absolute top-1 right-1 bg-rose-600/90 text-white rounded-full p-1 shadow"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                  {editPendingFiles.map((f, idx) => (
+                    <div key={`new-${idx}`} className="relative aspect-square rounded-xl overflow-hidden bg-black/5 border-2 border-[#6B8E78]">
+                      {f.type === 'video' ? (
+                        <video src={f.previewUrl} className="w-full h-full object-cover" />
+                      ) : (
+                        <img src={f.previewUrl} alt="" className="w-full h-full object-cover" />
+                      )}
+                      <span className="absolute bottom-1 left-1 bg-[#6B8E78] text-white text-[9px] px-1.5 py-0.2 rounded">待上傳</span>
+                      <button
+                        type="button"
+                        onClick={() => removeNewEditMedia(idx)}
+                        className="absolute top-1 right-1 bg-black/60 text-white rounded-full p-1"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="p-3 rounded-xl bg-[#FAF7F2] border border-dashed border-[#D8C8B4] text-center text-[11px] text-[#8C6D53]">
+                  此筆紀錄目前無照片或影片，可點擊右上角「+ 補傳照片/影片」新增
+                </div>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#5C4938] mb-1">照護小語</label>
+              <textarea
+                rows={3}
+                value={editForm.note}
+                onChange={(e) => setEditForm({ ...editForm, note: e.target.value })}
+                className="w-full p-3 rounded-xl border border-[#D8C8B4] bg-[#FAF7F2] text-xs"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={savingEdit}
+              className="w-full py-3 rounded-2xl bg-[#7C5E44] text-white text-xs font-extrabold hover:bg-[#654B35] disabled:opacity-50"
+            >
+              {savingEdit ? '上傳並儲存修改中...' : '確認儲存修改'}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* 新增/編輯毛孩彈窗 */}
+      {dogModalOpen && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <form onSubmit={handleSaveDog} className="bg-white w-full max-w-md rounded-3xl p-5 space-y-3.5 shadow-xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-extrabold text-[#4A3828]">{editingDog ? '編輯毛孩住宿資料' : '新增住宿毛孩'}</h3>
+              <button type="button" onClick={() => setDogModalOpen(false)} className="p-1 text-[#8C6D53]">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-xs font-bold text-[#5C4938] mb-1">毛孩名字 *</label>
+                <input
+                  type="text"
+                  required
+                  value={dogForm.name}
+                  onChange={(e) => setDogForm({ ...dogForm, name: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-[#D8C8B4] text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[#5C4938] mb-1">品種</label>
+                <input
+                  type="text"
+                  value={dogForm.breed}
+                  onChange={(e) => setDogForm({ ...dogForm, breed: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-[#D8C8B4] text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[#5C4938] mb-1">房號</label>
+                <input
+                  type="text"
+                  value={dogForm.room}
+                  onChange={(e) => setDogForm({ ...dogForm, room: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-[#D8C8B4] text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[#5C4938] mb-1">飼主姓名 *</label>
+                <input
+                  type="text"
+                  required
+                  value={dogForm.owner_name}
+                  onChange={(e) => setDogForm({ ...dogForm, owner_name: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-[#D8C8B4] text-xs"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-[#5C4938] mb-1">飼主手機末四碼（專屬連結驗證密碼）*</label>
+              <input
+                type="tel"
+                maxLength={4}
+                required
+                value={dogForm.owner_phone_last4}
+                onChange={(e) => setDogForm({ ...dogForm, owner_phone_last4: e.target.value })}
+                placeholder="例如：8821"
+                className="w-full px-3 py-2 rounded-xl border border-[#D8C8B4] text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-[#5C4938] mb-1">特殊照護叮嚀</label>
+              <textarea
+                rows={2}
+                value={dogForm.care_notes}
+                onChange={(e) => setDogForm({ ...dogForm, care_notes: e.target.value })}
+                placeholder="例如：對特定聲音敏感、需拌藥、低壓散步節奏..."
+                className="w-full px-3 py-2 rounded-xl border border-[#D8C8B4] text-xs"
+              />
+            </div>
+            <button
+              type="submit"
+              className="w-full py-3 rounded-2xl bg-[#7C5E44] text-white text-xs font-extrabold hover:bg-[#654B35]"
+            >
+              儲存資料
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* 歷史封存詳情彈窗 */}
+      {archiveDetailDog && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-[#FAF7F2] w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-3xl p-5 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between sticky top-0 bg-[#FAF7F2] pb-2 border-b border-[#E8DFD3] z-10">
+              <div>
+                <h3 className="text-base font-extrabold text-[#4A3828]">{archiveDetailDog.name} 的歷史封存存證</h3>
+                <p className="text-[11px] text-[#8C6D53]">入住 {archiveDetailDog.check_in_date} ～ 退房 {archiveDetailDog.check_out_date}</p>
+              </div>
+              <button type="button" onClick={() => setArchiveDetailDog(null)} className="p-1 text-[#8C6D53]">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <OwnerTimelineView
+              dog={archiveDetailDog}
+              logs={logs.filter((l) => l.dog_id === archiveDetailDog.id)}
+              sortOrder="asc"
+              enableDateFilter
+              showStaffAudit
+              onOpenLightbox={(items, index) => setLightbox({ open: true, items, index })}
+            />
+          </div>
+        </div>
+      )}
+
+      <LightboxModal lightbox={lightbox} onClose={() => setLightbox({ ...lightbox, open: false })} setLightbox={setLightbox} />
+    </div>
+  );
+}
+
+// 飼主時間軸元件（支援「從早到晚 asc」排序與「日期篩選列」）
+function OwnerTimelineView({
+  dog,
+  logs,
+  sortOrder = 'asc',
+  enableDateFilter = true,
+  showStaffAudit = false,
+  hideHeaderSummary = false,
+  allowEditDelete = false,
+  onEditLog,
+  onDeleteLog,
+  onOpenLightbox,
+}) {
+  const [selectedDate, setSelectedDate] = useState('ALL');
+
+  useEffect(() => {
+    setSelectedDate('ALL');
+  }, [dog?.id]);
+
+  const availableDates = useMemo(() => {
+    const set = new Set();
+    logs.forEach((l) => {
+      const d = l.log_date || l.created_at?.slice(0, 10);
+      if (d) set.add(d);
+    });
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [logs]);
+
+  const displayedLogs = useMemo(() => {
+    const filtered = selectedDate === 'ALL'
+      ? logs
+      : logs.filter((l) => (l.log_date || l.created_at?.slice(0, 10)) === selectedDate);
+
+    return [...filtered].sort((a, b) => {
+      const dateA = a.log_date || a.created_at?.slice(0, 10) || '';
+      const dateB = b.log_date || b.created_at?.slice(0, 10) || '';
+      if (sortOrder === 'asc') {
+        const dateDiff = dateA.localeCompare(dateB);
+        if (dateDiff !== 0) return dateDiff;
+        const timeDiff = parsePeriodStartMinutes(a.period_time) - parsePeriodStartMinutes(b.period_time);
+        if (timeDiff !== 0) return timeDiff;
+        return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+      } else {
+        const dateDiff = dateB.localeCompare(dateA);
+        if (dateDiff !== 0) return dateDiff;
+        return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+      }
+    });
+  }, [logs, selectedDate, sortOrder]);
+
+  const summaryTargetDate = useMemo(() => {
+    if (selectedDate !== 'ALL') return selectedDate;
+    const today = getLocalTodayStr();
+    if (availableDates.includes(today)) return today;
+    return availableDates[0] || today;
+  }, [selectedDate, availableDates]);
+
+  const summaryStats = useMemo(() => {
+    const targetLogs = logs.filter((l) => (l.log_date || l.created_at?.slice(0, 10)) === summaryTargetDate);
+    return {
+      totalGrams: targetLogs.reduce((acc, l) => acc + (Number(l.eat_grams) || 0), 0),
+      totalMl: targetLogs.reduce((acc, l) => acc + (Number(l.drink_ml) || 0), 0),
+      totalPee: targetLogs.reduce((acc, l) => acc + (Array.isArray(l.pee_records) ? l.pee_records.length : 0), 0),
+      totalPoop: targetLogs.reduce((acc, l) => acc + (Array.isArray(l.poop_records) ? l.poop_records.length : 0), 0),
+    };
+  }, [logs, summaryTargetDate]);
+
+  return (
+    <div className="space-y-4">
+      {!hideHeaderSummary && (
+        <div className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm space-y-3">
+          <div className="flex items-center justify-between">
+            <div>
+              <span className="text-[11px] font-bold text-[#9E5B53] bg-[#F7ECEA] px-2.5 py-0.5 rounded-full">正向低壓住宿日記</span>
+              <h2 className="text-lg font-extrabold text-[#4A3828] mt-1">{dog.name} 的住宿日常</h2>
+            </div>
+            <div className="text-right text-xs text-[#8C6D53]">
+              <div className="font-bold text-[#4A3828]">{dog.room}</div>
+              <div>{dog.breed}</div>
+            </div>
+          </div>
+
+          {!showStaffAudit && (
+            <>
+              <div className="text-[11px] text-[#8C6D53] font-bold">
+                📊 {summaryTargetDate === getLocalTodayStr() ? '今日' : summaryTargetDate} 數據累計
+              </div>
+              <div className="grid grid-cols-4 gap-2">
+                <div className="p-2.5 rounded-2xl bg-[#FAF7F2] text-center border border-[#EAE0D2]">
+                  <div className="text-[10px] text-[#8C6D53]">進食累計</div>
+                  <div className="text-sm font-extrabold text-[#7C5E44] mt-0.5">{summaryStats.totalGrams}g</div>
+                </div>
+                <div className="p-2.5 rounded-2xl bg-[#EDF3EF] text-center border border-[#D3E2D8]">
+                  <div className="text-[10px] text-[#4E6E5A]">喝水累計</div>
+                  <div className="text-sm font-extrabold text-[#4E6E5A] mt-0.5">{summaryStats.totalMl}ml</div>
+                </div>
+                <div className="p-2.5 rounded-2xl bg-[#FAF7F2] text-center border border-[#EAE0D2]">
+                  <div className="text-[10px] text-[#8C6D53]">尿尿次數</div>
+                  <div className="text-sm font-extrabold text-[#4A3828] mt-0.5">{summaryStats.totalPee}次</div>
+                </div>
+                <div className="p-2.5 rounded-2xl bg-[#FAF7F2] text-center border border-[#EAE0D2]">
+                  <div className="text-[10px] text-[#8C6D53]">大便次數</div>
+                  <div className="text-sm font-extrabold text-[#4A3828] mt-0.5">{summaryStats.totalPoop}次</div>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {enableDateFilter && availableDates.length > 0 && (
+        <div className="bg-white rounded-2xl p-3 border border-[#E8DFD3] shadow-sm space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-extrabold text-[#5C4938] flex items-center gap-1.5">
+              <Calendar className="w-3.5 h-3.5 text-[#7C5E44]" /> 選擇查看日期（共 {availableDates.length} 天）
+            </span>
+            {sortOrder === 'asc' && (
+              <span className="text-[10px] text-[#8C6D53]">時間軸：從早到晚</span>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+            <button
+              type="button"
+              onClick={() => setSelectedDate('ALL')}
+              className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border transition ${
+                selectedDate === 'ALL'
+                  ? 'bg-[#7C5E44] text-white border-[#7C5E44]'
+                  : 'bg-[#FAF7F2] text-[#5C4938] border-[#E3D7C6] hover:bg-[#F2ECE1]'
+              }`}
+            >
+              全部日期（{logs.length}）
+            </button>
+            {availableDates.map((d) => {
+              const count = logs.filter((l) => (l.log_date || l.created_at?.slice(0, 10)) === d).length;
+              const active = selectedDate === d;
+              return (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setSelectedDate(d)}
+                  className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border transition ${
+                    active
+                      ? 'bg-[#7C5E44] text-white border-[#7C5E44]'
+                      : 'bg-[#FAF7F2] text-[#5C4938] border-[#E3D7C6] hover:bg-[#F2ECE1]'
+                  }`}
+                >
+                  {d === getLocalTodayStr() ? `今天 (${d.slice(5)})` : d} · {count}筆
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {displayedLogs.length === 0 ? (
+        <div className="bg-white rounded-3xl p-8 border border-[#E8DFD3] text-center text-xs text-[#8C6D53]">
+          目前尚未有照護紀錄，照護員完成第一筆回報後會立即顯示在這裡！
+        </div>
+      ) : (
+        <div className="space-y-3 relative before:absolute before:left-4 before:top-4 before:bottom-4 before:w-0.5 before:bg-[#E3D7C6]">
+          {displayedLogs.map((log) => (
+            <div key={log.id} className="relative pl-10">
+              <span className="absolute left-2.5 top-5 w-3.5 h-3.5 rounded-full bg-[#C98A82] border-4 border-[#FAF7F2]" />
+              <div className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <span className="text-xs font-extrabold text-[#7C5E44] bg-[#F5EFE6] px-2.5 py-0.5 rounded-full">
+                      {log.period_label}
+                    </span>
+                    <span className="text-[11px] text-[#8C6D53] ml-2">{log.log_date} · {log.period_time}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {showStaffAudit && (
+                      <span className="text-[10px] text-[#9E5B53] font-bold">記錄者：{log.staff_name}</span>
+                    )}
+                    {allowEditDelete && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => onEditLog && onEditLog(log)}
+                          className="text-[11px] px-2 py-0.5 rounded-lg bg-[#FAF7F2] border border-[#D8C8B4] text-[#7C5E44] font-bold hover:bg-[#EFE7DC]"
+                        >
+                          修改
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteLog && onDeleteLog(log)}
+                          className="text-[11px] px-2 py-0.5 rounded-lg bg-[#F7ECEA] text-[#9E5B53] font-bold hover:bg-[#F0DCD9]"
+                        >
+                          刪除
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {(log.activity_tags || []).map((t) => (
+                    <span key={t} className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#FAF7F2] border border-[#E3D7C6] text-[#5C4938] font-medium">
+                      ✨ {t}
+                    </span>
+                  ))}
+                  {(log.eat_status || log.eat_grams > 0) && (
+                    <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#F5EFE6] text-[#7C5E44] font-bold">
+                      🍚 {log.eat_status ? `${log.eat_status}` : '進食量'}{log.eat_grams > 0 ? ` (${log.eat_grams}g)` : ''}
+                    </span>
+                  )}
+                  {(log.drink_status || log.drink_ml > 0) && (
+                    <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#EDF3EF] text-[#4E6E5A] font-bold">
+                      💧 {log.drink_status ? `${log.drink_status}` : '飲水量'}{log.drink_ml > 0 ? ` (${log.drink_ml}ml)` : ''}
+                    </span>
+                  )}
+                </div>
+
+                {((log.pee_records && log.pee_records.length > 0) ||
+                  (log.poop_records && log.poop_records.length > 0) ||
+                  (log.special_care && log.special_care.length > 0)) && (
+                  <div className="p-2.5 rounded-2xl bg-[#FAF7F2] text-xs space-y-1 text-[#5C4938]">
+                    {log.pee_records?.length > 0 && (
+                      <div>💦 尿尿：{log.pee_records.map((p, i) => `第${i + 1}次(${p})`).join('、')}</div>
+                    )}
+                    {log.poop_records?.length > 0 && (
+                      <div>💩 大便：{log.poop_records.map((p, i) => `第${i + 1}次(${p})`).join('、')}</div>
+                    )}
+                    {log.special_care?.length > 0 && (
+                      <div className="text-[#9E5B53] font-bold">🩺 特殊照護：{log.special_care.join('、')}</div>
+                    )}
+                  </div>
+                )}
+
+                {log.note && <p className="text-xs text-[#4A3828] leading-relaxed">{log.note}</p>}
+
+                {log.media_files?.length > 0 && (
+                  <div className={`grid gap-2 ${log.media_files.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
+                    {log.media_files.map((m, idx) => (
+                      <div
+                        key={idx}
+                        onClick={() => onOpenLightbox(log.media_files, idx)}
+                        className="relative rounded-2xl overflow-hidden bg-black/5 cursor-pointer aspect-video border border-[#EAE0D2]"
+                      >
+                        {m.type === 'video' ? (
+                          <video src={m.url} controls className="w-full h-full object-cover" onClick={(e) => e.stopPropagation()} />
+                        ) : (
+                          <img src={m.url} alt="" className="w-full h-full object-cover hover:scale-105 transition" />
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// 燈箱輪播元件
+function LightboxModal({ lightbox, onClose, setLightbox }) {
+  if (!lightbox.open || !lightbox.items.length) return null;
+  const current = lightbox.items[lightbox.index];
+  return (
+    <div className="fixed inset-0 bg-black/90 z-50 flex items-center justify-center p-4" onClick={onClose}>
+      <button type="button" onClick={onClose} className="absolute top-4 right-4 text-white p-2">
+        <X className="w-6 h-6" />
+      </button>
+      {lightbox.items.length > 1 && (
+        <>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setLightbox((prev) => ({ ...prev, index: (prev.index - 1 + prev.items.length) % prev.items.length }));
+            }}
+            className="absolute left-3 text-white bg-white/15 p-2 rounded-full"
+          >
+            <ChevronLeft className="w-6 h-6" />
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setLightbox((prev) => ({ ...prev, index: (prev.index + 1) % prev.items.length }));
+            }}
+            className="absolute right-3 text-white bg-white/15 p-2 rounded-full"
+          >
+            <ChevronRight className="w-6 h-6" />
+          </button>
+        </>
+      )}
+      <div className="max-w-3xl max-h-[85vh]" onClick={(e) => e.stopPropagation()}>
+        {current.type === 'video' ? (
+          <video src={current.url} controls autoPlay className="max-h-[80vh] rounded-2xl" />
+        ) : (
+          <img src={current.url} alt="" className="max-h-[80vh] rounded-2xl object-contain" />
+        )}
+      </div>
+    </div>
+  );
+}
