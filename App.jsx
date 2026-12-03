@@ -1,0 +1,1685 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import { supabase, isSupabaseConfigured } from './supabaseClient';
+import {
+  Camera, Video, Plus, Trash2, Edit3, Check, X, Share2, Lock, Unlock,
+  Archive, Download, User, LogOut, Clock, Utensils, Droplets, HeartHandshake,
+  ChevronLeft, ChevronRight, Sparkles, AlertCircle, CheckCircle2, Copy
+} from 'lucide-react';
+
+// 狗宿喜三色品牌 Logo SVG（還原粉專視覺：淺粉紅狗狗輪廓 + 奶油黃拱門小屋 + 粉橘斜屋頂小屋）
+const BrandLogo = () => (
+  <div className="flex items-center gap-2.5 select-none">
+    <svg width="64" height="36" viewBox="0 0 120 68" fill="none" xmlns="http://www.w3.org/2000/svg" className="shrink-0">
+      {/* 左側：淺粉紅狗狗頭像輪廓 */}
+      <path d="M10 24 L10 10 L21 19 L31 19 L42 10 L42 24 C44 27 45 31 45 36 L45 56 C45 58.5 43 60 40.5 60 L11.5 60 C9 60 7 58.5 7 56 L7 36 C7 31 8 27 10 24 Z" fill="#F5D5D2" stroke="#7C5E44" strokeWidth="3.2" strokeLinejoin="round"/>
+      <circle cx="19" cy="34" r="2.4" fill="#7C5E44"/>
+      <circle cx="33" cy="34" r="2.4" fill="#7C5E44"/>
+      <ellipse cx="26" cy="41" rx="3.4" ry="2.4" fill="#7C5E44"/>
+      <path d="M22 46 Q26 50 30 46" stroke="#7C5E44" strokeWidth="2.4" strokeLinecap="round" fill="none"/>
+      {/* 中間：奶油黃圓拱門小屋 */}
+      <path d="M45 34 L63 16 L81 34 L81 60 L45 60 Z" fill="#F8EBC8" stroke="#7C5E44" strokeWidth="3.2" strokeLinejoin="round"/>
+      <path d="M56 60 L56 44 C56 40.1 59.1 37 63 37 C66.9 37 70 40.1 70 44 L70 60 Z" fill="#FAF7F2" stroke="#7C5E44" strokeWidth="2.8" strokeLinejoin="round"/>
+      {/* 右側：粉橘斜屋頂小屋 */}
+      <path d="M81 31 L97 15 L113 31 L113 60 L81 60 Z" fill="#F3CBB8" stroke="#7C5E44" strokeWidth="3.2" strokeLinejoin="round"/>
+      <rect x="91" y="36" width="12" height="12" rx="2" fill="#FAF7F2" stroke="#7C5E44" strokeWidth="2.5"/>
+    </svg>
+    <div className="leading-tight">
+      <div className="text-lg font-extrabold tracking-wider text-[#4A3828]">狗宿喜</div>
+      <div className="text-[10px] font-bold tracking-[0.14em] text-[#8C6D53]">DOGS COMFORT ZONE</div>
+    </div>
+  </div>
+);
+
+const DEFAULT_PERIODS = [
+  { id: 'p1', label: '早上吃飯', time: '08:00 - 09:00', isMeal: true },
+  { id: 'p2', label: '早上散步', time: '09:30 - 10:30', isMeal: false },
+  { id: 'p3', label: '中午互動', time: '12:30 - 13:30', isMeal: false },
+  { id: 'p4', label: '下午散步', time: '16:00 - 17:00', isMeal: false },
+  { id: 'p5', label: '晚餐吃飯', time: '18:00 - 19:00', isMeal: true },
+  { id: 'p6', label: '睡前散步', time: '21:00 - 21:40', isMeal: false },
+];
+
+const DEFAULT_ACTIVITY_TAGS = ['精神超好', '開心搖尾巴', '安穩休息睡覺', '主動找人撒嬌', '跟夥伴玩得很開心', '稍微有點想家', '低壓適應良好'];
+const DEFAULT_EAT_STATUSES = ['全吃光', '剩一點點', '吃一半', '沒吃', '餵藥完成'];
+const DEFAULT_DRINK_STATUSES = ['正常喝水', '喝很多', '喝很少', '未喝水'];
+const DEFAULT_SPECIAL_CARES = ['擦藥', '點眼藥', '餵保健品', '清耳朵', '擦腳腳梳毛', '環境減壓安撫'];
+
+const PEE_TYPES = ['正常淡黃', '顏色偏深', '少量多次', '標記做記號'];
+const POOP_TYPES = ['正常成型', '偏軟便', '拉肚子/水便', '偏硬顆粒', '帶點黏液'];
+
+const SAMPLE_DOGS = [
+  {
+    id: 'demo-dog-1',
+    name: '豆豆',
+    breed: '柴犬',
+    room: '陽光 VIP 01',
+    owner_name: '陳小姐',
+    owner_phone_last4: '8821',
+    care_notes: '散步看到大狗會比較緊張，建議低壓慢走；早餐需拌入益生菌。',
+    avatar_url: '',
+    status: 'active',
+    check_in_date: new Date().toISOString().split('T')[0],
+  },
+  {
+    id: 'demo-dog-2',
+    name: '奶茶',
+    breed: '貴賓犬',
+    room: '溫馨房 03',
+    owner_name: '林先生',
+    owner_phone_last4: '5566',
+    care_notes: '喜歡被摸下巴，睡前需要擦腳與點眼藥水。',
+    avatar_url: '',
+    status: 'active',
+    check_in_date: new Date().toISOString().split('T')[0],
+  }
+];
+
+// 可編輯選項管理元件
+function EditableOptionManager({ title, options, selected, onToggle, onUpdateOptions, accentClass = 'bg-[#7C5E44] text-white' }) {
+  const [managing, setManaging] = useState(false);
+  const [newItem, setNewItem] = useState('');
+  const [editingIdx, setEditingIdx] = useState(null);
+  const [editingText, setEditingText] = useState('');
+
+  const handleAdd = () => {
+    const trimmed = newItem.trim();
+    if (!trimmed || options.includes(trimmed)) return;
+    const updated = [...options, trimmed];
+    onUpdateOptions(updated);
+    onToggle(trimmed);
+    setNewItem('');
+  };
+
+  const handleSaveEdit = (idx) => {
+    const trimmed = editingText.trim();
+    if (!trimmed) return;
+    const oldVal = options[idx];
+    const updated = options.map((item, i) => (i === idx ? trimmed : item));
+    onUpdateOptions(updated);
+    if (Array.isArray(selected) && selected.includes(oldVal)) {
+      onToggle(oldVal, trimmed);
+    } else if (selected === oldVal) {
+      onToggle(trimmed);
+    }
+    setEditingIdx(null);
+  };
+
+  const handleDelete = (idx) => {
+    const target = options[idx];
+    const updated = options.filter((_, i) => i !== idx);
+    onUpdateOptions(updated);
+    if (Array.isArray(selected) && selected.includes(target)) {
+      onToggle(target);
+    } else if (selected === target) {
+      onToggle('');
+    }
+  };
+
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-2">
+        <span className="text-sm font-bold text-[#4A3828]">{title}</span>
+        <button
+          type="button"
+          onClick={() => setManaging(!managing)}
+          className="text-xs px-2.5 py-1 rounded-full bg-[#EFE7DC] text-[#7C5E44] font-medium hover:bg-[#E5D9C8] transition"
+        >
+          {managing ? '完成管理' : '管理/新增'}
+        </button>
+      </div>
+
+      {!managing ? (
+        <div className="flex flex-wrap gap-2">
+          {options.map((opt) => {
+            const isSelected = Array.isArray(selected) ? selected.includes(opt) : selected === opt;
+            return (
+              <button
+                key={opt}
+                type="button"
+                onClick={() => onToggle(opt)}
+                className={`px-3 py-1.5 rounded-full text-xs font-medium border transition ${
+                  isSelected
+                    ? `${accentClass} border-transparent shadow-sm`
+                    : 'bg-white text-[#5C4938] border-[#E3D7C6] hover:bg-[#F7F1E8]'
+                }`}
+              >
+                {opt}
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="p-3 rounded-xl bg-[#F9F5EE] border border-[#E3D7C6] space-y-2.5">
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={newItem}
+              onChange={(e) => setNewItem(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), handleAdd())}
+              placeholder="輸入新項目名稱..."
+              className="flex-1 px-3 py-1.5 text-xs rounded-lg border border-[#D8C8B4] bg-white focus:outline-none focus:border-[#7C5E44]"
+            />
+            <button
+              type="button"
+              onClick={handleAdd}
+              className="px-3 py-1.5 rounded-lg bg-[#7C5E44] text-white text-xs font-bold hover:bg-[#654B35]"
+            >
+              + 新增
+            </button>
+          </div>
+          <div className="space-y-1.5 max-h-44 overflow-y-auto">
+            {options.map((opt, idx) => (
+              <div key={idx} className="flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 rounded-lg border border-[#EAE0D2]">
+                {editingIdx === idx ? (
+                  <>
+                    <input
+                      type="text"
+                      value={editingText}
+                      onChange={(e) => setEditingText(e.target.value)}
+                      className="flex-1 text-xs px-2 py-1 border border-[#7C5E44] rounded"
+                    />
+                    <button type="button" onClick={() => handleSaveEdit(idx)} className="text-emerald-700 p-1">
+                      <Check className="w-3.5 h-3.5" />
+                    </button>
+                    <button type="button" onClick={() => setEditingIdx(null)} className="text-gray-400 p-1">
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <span className="text-xs text-[#4A3828] font-medium">{opt}</span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingIdx(idx);
+                          setEditingText(opt);
+                        }}
+                        className="text-[#8C6D53] hover:text-[#4A3828] p-1"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(idx)}
+                        className="text-rose-500 hover:text-rose-700 p-1"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function App() {
+  // 檢視模式：'staff' | 'owner_preview' | 'archive' | 'owner_public'
+  const [viewMode, setViewMode] = useState('staff');
+  const [staffUser, setStaffUser] = useState(null); // { email, name }
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginStaffName, setLoginStaffName] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [authLoading, setAuthLoading] = useState(false);
+
+  // 純飼主網址模式 (?owner=dogId)
+  const [publicDogId, setPublicDogId] = useState(null);
+  const [ownerUnlocked, setOwnerUnlocked] = useState(false);
+  const [phoneInput, setPhoneInput] = useState('');
+  const [phoneError, setPhoneError] = useState('');
+
+  // 資料狀態
+  const [dogs, setDogs] = useState([]);
+  const [selectedDogId, setSelectedDogId] = useState('');
+  const [logs, setLogs] = useState([]);
+  const [loadingData, setLoadingData] = useState(true);
+
+  // 自訂選項狀態
+  const [periods, setPeriods] = useState(DEFAULT_PERIODS);
+  const [activityTags, setActivityTags] = useState(DEFAULT_ACTIVITY_TAGS);
+  const [eatStatuses, setEatStatuses] = useState(DEFAULT_EAT_STATUSES);
+  const [drinkStatuses, setDrinkStatuses] = useState(DEFAULT_DRINK_STATUSES);
+  const [specialCares, setSpecialCares] = useState(DEFAULT_SPECIAL_CARES);
+
+  // 表單填寫狀態
+  const [selectedPeriodId, setSelectedPeriodId] = useState('p1');
+  const [showCustomPeriodForm, setShowCustomPeriodForm] = useState(false);
+  const [customPeriodName, setCustomPeriodName] = useState('');
+  const [customPeriodTime, setCustomPeriodTime] = useState('');
+  const [saveCustomPeriod, setSaveCustomPeriod] = useState(true);
+
+  const [selectedActivities, setSelectedActivities] = useState(['精神超好']);
+  const [eatStatus, setEatStatus] = useState('全吃光');
+  const [eatGrams, setEatGrams] = useState('');
+  const [drinkStatus, setDrinkStatus] = useState('正常喝水');
+  const [drinkMl, setDrinkMl] = useState('');
+  const [peeRecords, setPeeRecords] = useState([]);
+  const [poopRecords, setPoopRecords] = useState([]);
+  const [selectedSpecials, setSelectedSpecials] = useState([]);
+  const [note, setNote] = useState('');
+  const [pendingFiles, setPendingFiles] = useState([]); // { file, previewUrl, type }
+  const [submitting, setSubmitting] = useState(false);
+  const [toastMsg, setToastMsg] = useState('');
+
+  // 毛孩新增/編輯彈窗
+  const [dogModalOpen, setDogModalOpen] = useState(false);
+  const [editingDog, setEditingDog] = useState(null);
+  const [dogForm, setDogForm] = useState({
+    name: '', breed: '', room: '', owner_name: '', owner_phone_last4: '', care_notes: ''
+  });
+
+  // 燈箱輪播
+  const [lightbox, setLightbox] = useState({ open: false, items: [], index: 0 });
+
+  // 封存詳情彈窗
+  const [archiveDetailDog, setArchiveDetailDog] = useState(null);
+
+  const showToast = (msg) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(''), 3200);
+  };
+
+  // 檢查網址是否為飼主專屬連結 (?owner=xxx)
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const ownerParam = params.get('owner');
+    if (ownerParam) {
+      setPublicDogId(ownerParam);
+      setViewMode('owner_public');
+    }
+  }, []);
+
+  // 監聽 Supabase 員工登入狀態
+  useEffect(() => {
+    if (!isSupabaseConfigured) {
+      setStaffUser({ email: 'demo@dogscomfort.tw', name: '値班照護員（展示模式）' });
+      return;
+    }
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (session?.user) {
+        const displayName = session.user.user_metadata?.staff_name || session.user.email.split('@')[0];
+        setStaffUser({ email: session.user.email, name: displayName });
+      }
+    });
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session?.user) {
+        const displayName = session.user.user_metadata?.staff_name || session.user.email.split('@')[0];
+        setStaffUser({ email: session.user.email, name: displayName });
+      } else {
+        setStaffUser(null);
+      }
+    });
+    return () => subscription.unsubscribe();
+  }, []);
+
+  // 載入雲端資料庫（毛孩、紀錄、自訂選單）
+  const fetchAllData = async () => {
+    setLoadingData(true);
+    if (!isSupabaseConfigured) {
+      setDogs(SAMPLE_DOGS);
+      setSelectedDogId(SAMPLE_DOGS[0].id);
+      setLoadingData(false);
+      return;
+    }
+
+    try {
+      const { data: dogsData, error: dogsErr } = await supabase
+        .from('dogs')
+        .select('*')
+        .order('created_at', { ascending: true });
+      if (dogsErr) throw dogsErr;
+
+      const list = dogsData || [];
+      setDogs(list);
+
+      if (publicDogId) {
+        setSelectedDogId(publicDogId);
+      } else {
+        const firstActive = list.find((d) => d.status === 'active') || list[0];
+        if (firstActive && !selectedDogId) setSelectedDogId(firstActive.id);
+      }
+
+      const { data: logsData, error: logsErr } = await supabase
+        .from('care_logs')
+        .select('*')
+        .order('created_at', { ascending: false });
+      if (!logsErr && logsData) setLogs(logsData);
+
+      const { data: optsData } = await supabase.from('custom_options').select('*');
+      if (optsData) {
+        optsData.forEach((row) => {
+          if (row.id === 'periods') setPeriods(row.option_value);
+          if (row.id === 'activity_tags') setActivityTags(row.option_value);
+          if (row.id === 'eat_statuses') setEatStatuses(row.option_value);
+          if (row.id === 'drink_statuses') setDrinkStatuses(row.option_value);
+          if (row.id === 'special_cares') setSpecialCares(row.option_value);
+        });
+      }
+    } catch (err) {
+      console.error('載入資料失敗:', err);
+      showToast('讀取雲端資料時發生錯誤，請檢查連線設定');
+    } finally {
+      setLoadingData(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchAllData();
+  }, [publicDogId]);
+
+  // 同步自訂選單到 Supabase
+  const syncCustomOption = async (id, value) => {
+    if (!isSupabaseConfigured) return;
+    await supabase.from('custom_options').upsert({ id, option_value: value, updated_at: new Date().toISOString() });
+  };
+
+  // 員工登入處理
+  const handleStaffLogin = async (e) => {
+    e.preventDefault();
+    setAuthError('');
+    setAuthLoading(true);
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: loginEmail.trim(),
+        password: loginPassword,
+      });
+      if (error) throw error;
+      if (loginStaffName.trim()) {
+        await supabase.auth.updateUser({ data: { staff_name: loginStaffName.trim() } });
+        setStaffUser({ email: data.user.email, name: loginStaffName.trim() });
+      }
+      showToast('登入成功！系統已自動綁定您的照護員姓名');
+    } catch (err) {
+      setAuthError(err.message || '帳號或密碼錯誤，請確認 Supabase Authentication 設定');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleStaffLogout = async () => {
+    if (isSupabaseConfigured) await supabase.auth.signOut();
+    setStaffUser(null);
+  };
+
+  const activeDogs = useMemo(() => dogs.filter((d) => d.status === 'active'), [dogs]);
+  const archivedDogs = useMemo(() => dogs.filter((d) => d.status === 'archived'), [dogs]);
+  const currentDog = useMemo(
+    () => dogs.find((d) => d.id === (publicDogId || selectedDogId)) || activeDogs[0] || dogs[0],
+    [dogs, selectedDogId, publicDogId, activeDogs]
+  );
+
+  const currentDogLogs = useMemo(
+    () => (currentDog ? logs.filter((l) => l.dog_id === currentDog.id) : []),
+    [logs, currentDog]
+  );
+
+  // 今日數據累計
+  const todayStats = useMemo(() => {
+    const todayStr = new Date().toISOString().split('T')[0];
+    const todayLogs = currentDogLogs.filter((l) => (l.log_date || l.created_at?.slice(0, 10)) === todayStr);
+    const totalGrams = todayLogs.reduce((acc, l) => acc + (Number(l.eat_grams) || 0), 0);
+    const totalMl = todayLogs.reduce((acc, l) => acc + (Number(l.drink_ml) || 0), 0);
+    const totalPee = todayLogs.reduce((acc, l) => acc + (Array.isArray(l.pee_records) ? l.pee_records.length : 0), 0);
+    const totalPoop = todayLogs.reduce((acc, l) => acc + (Array.isArray(l.poop_records) ? l.poop_records.length : 0), 0);
+    return { totalGrams, totalMl, totalPee, totalPoop, count: todayLogs.length };
+  }, [currentDogLogs]);
+
+  // 選擇多張照片／影片
+  const handleFileSelect = (e) => {
+    const files = Array.from(e.target.files || []);
+    const mapped = files.map((file) => ({
+      file,
+      previewUrl: URL.createObjectURL(file),
+      type: file.type.startsWith('video') ? 'video' : 'image',
+    }));
+    setPendingFiles((prev) => [...prev, ...mapped]);
+    e.target.value = '';
+  };
+
+  const removePendingFile = (idx) => {
+    setPendingFiles((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  // 送出照護紀錄（含上傳至 Supabase Storage pet-media）
+  const handleSubmitLog = async (e) => {
+    e.preventDefault();
+    if (!currentDog) return showToast('請先新增或選擇一隻住宿毛孩');
+    setSubmitting(true);
+
+    try {
+      let periodLabel = '';
+      let periodTime = '';
+      if (showCustomPeriodForm) {
+        if (!customPeriodName.trim()) {
+          setSubmitting(false);
+          return showToast('請輸入自訂時段名稱');
+        }
+        periodLabel = customPeriodName.trim();
+        periodTime = customPeriodTime.trim() || new Date().toTimeString().slice(0, 5);
+        if (saveCustomPeriod) {
+          const newP = { id: `p-${Date.now()}`, label: periodLabel, time: periodTime, isMeal: true };
+          const updatedPeriods = [...periods, newP];
+          setPeriods(updatedPeriods);
+          syncCustomOption('periods', updatedPeriods);
+        }
+      } else {
+        const pObj = periods.find((p) => p.id === selectedPeriodId) || periods[0];
+        periodLabel = pObj.label;
+        periodTime = pObj.time;
+      }
+
+      // 上傳檔案至 Supabase Storage
+      const uploadedMedia = [];
+      for (const item of pendingFiles) {
+        if (isSupabaseConfigured && item.file) {
+          const ext = item.file.name.split('.').pop();
+          const filePath = `${currentDog.id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
+          const { error: upErr } = await supabase.storage.from('pet-media').upload(filePath, item.file);
+          if (upErr) throw upErr;
+          const { data: pubUrl } = supabase.storage.from('pet-media').getPublicUrl(filePath);
+          uploadedMedia.push({ url: pubUrl.publicUrl, type: item.type });
+        } else {
+          uploadedMedia.push({ url: item.previewUrl, type: item.type });
+        }
+      }
+
+      const newRecord = {
+        dog_id: currentDog.id,
+        period_label: periodLabel,
+        period_time: periodTime,
+        log_date: new Date().toISOString().split('T')[0],
+        staff_name: staffUser?.name || '值班照護員',
+        activity_tags: selectedActivities,
+        eat_status: eatStatus,
+        eat_grams: Number(eatGrams) || 0,
+        drink_status: drinkStatus,
+        drink_ml: Number(drinkMl) || 0,
+        pee_records: peeRecords,
+        poop_records: poopRecords,
+        special_care: selectedSpecials,
+        note: note.trim(),
+        media_files: uploadedMedia,
+      };
+
+      if (isSupabaseConfigured) {
+        const { data, error } = await supabase.from('care_logs').insert(newRecord).select().single();
+        if (error) throw error;
+        setLogs((prev) => [data, ...prev]);
+      } else {
+        setLogs((prev) => [{ ...newRecord, id: `log-${Date.now()}`, created_at: new Date().toISOString() }, ...prev]);
+      }
+
+      // 重設表單
+      setEatGrams('');
+      setDrinkMl('');
+      setPeeRecords([]);
+      setPoopRecords([]);
+      setSelectedSpecials([]);
+      setNote('');
+      setPendingFiles([]);
+      setShowCustomPeriodForm(false);
+      setCustomPeriodName('');
+      setCustomPeriodTime('');
+      showToast(`已成功送出「${currentDog.name}」的照護紀錄！`);
+    } catch (err) {
+      console.error(err);
+      showToast('送出失敗：' + (err.message || '請確認儲存桶權限'));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // 新增或編輯毛孩資料
+  const openNewDogModal = () => {
+    setEditingDog(null);
+    setDogForm({ name: '', breed: '', room: '', owner_name: '', owner_phone_last4: '', care_notes: '' });
+    setDogModalOpen(true);
+  };
+
+  const openEditDogModal = (dog) => {
+    setEditingDog(dog);
+    setDogForm({
+      name: dog.name,
+      breed: dog.breed,
+      room: dog.room,
+      owner_name: dog.owner_name,
+      owner_phone_last4: dog.owner_phone_last4,
+      care_notes: dog.care_notes || '',
+    });
+    setDogModalOpen(true);
+  };
+
+  const handleSaveDog = async (e) => {
+    e.preventDefault();
+    if (!dogForm.name.trim() || !dogForm.owner_name.trim() || !dogForm.owner_phone_last4.trim()) {
+      return showToast('請填寫毛孩名字、飼主姓名與手機末四碼');
+    }
+
+    try {
+      if (editingDog) {
+        if (isSupabaseConfigured) {
+          const { data, error } = await supabase
+            .from('dogs')
+            .update(dogForm)
+            .eq('id', editingDog.id)
+            .select()
+            .single();
+          if (error) throw error;
+          setDogs((prev) => prev.map((d) => (d.id === editingDog.id ? data : d)));
+        } else {
+          setDogs((prev) => prev.map((d) => (d.id === editingDog.id ? { ...d, ...dogForm } : d)));
+        }
+        showToast('毛孩住宿資料已更新');
+      } else {
+        const payload = { ...dogForm, status: 'active', check_in_date: new Date().toISOString().split('T')[0] };
+        if (isSupabaseConfigured) {
+          const { data, error } = await supabase.from('dogs').insert(payload).select().single();
+          if (error) throw error;
+          setDogs((prev) => [...prev, data]);
+          setSelectedDogId(data.id);
+        } else {
+          const created = { ...payload, id: `dog-${Date.now()}` };
+          setDogs((prev) => [...prev, created]);
+          setSelectedDogId(created.id);
+        }
+        showToast(`已新增住宿毛孩「${dogForm.name}」`);
+      }
+      setDogModalOpen(false);
+    } catch (err) {
+      showToast('儲存毛孩資料失敗：' + err.message);
+    }
+  };
+
+  // 退房封存
+  const handleArchiveDog = async (dog) => {
+    if (!window.confirm(`確定要為「${dog.name}」辦理退房並永久封存照護紀錄嗎？`)) return;
+    const today = new Date().toISOString().split('T')[0];
+    try {
+      if (isSupabaseConfigured) {
+        const { error } = await supabase
+          .from('dogs')
+          .update({ status: 'archived', check_out_date: today })
+          .eq('id', dog.id);
+        if (error) throw error;
+      }
+      setDogs((prev) => prev.map((d) => (d.id === dog.id ? { ...d, status: 'archived', check_out_date: today } : d)));
+      const nextActive = activeDogs.find((d) => d.id !== dog.id);
+      if (nextActive) setSelectedDogId(nextActive.id);
+      showToast(`「${dog.name}」已辦理退房並移入歷史封存庫`);
+    } catch (err) {
+      showToast('退房封存失敗：' + err.message);
+    }
+  };
+
+  // 匯出存證報告 (.txt)
+  const handleExportReport = (dog) => {
+    const dogLogs = logs.filter((l) => l.dog_id === dog.id);
+    const lines = [
+      '====================================================',
+      '【狗宿喜 Dogs Comfort Zone — 正向低壓寵物旅館】',
+      '住宿期間完整照護紀錄存證報告',
+      '====================================================',
+      `毛孩姓名：${dog.name}（${dog.breed}）`,
+      `入住房號：${dog.room}`,
+      `飼主資訊：${dog.owner_name}（驗證末四碼：${dog.owner_phone_last4}）`,
+      `入住日期：${dog.check_in_date || '-'} / 退房日期：${dog.check_out_date || '住宿中'}`,
+      `照護叮嚀：${dog.care_notes || '無'}`,
+      `報告匯出時間：${new Date().toLocaleString('zh-TW')}`,
+      '----------------------------------------------------',
+      `共計 ${dogLogs.length} 筆照護紀錄：`,
+      '',
+    ];
+
+    dogLogs.forEach((l, idx) => {
+      const peeStr = (l.pee_records || []).map((p, i) => `第${i + 1}次(${p})`).join('、') || '無';
+      const poopStr = (l.poop_records || []).map((p, i) => `第${i + 1}次(${p})`).join('、') || '無';
+      lines.push(`[#${idx + 1}] ${l.log_date} ${l.period_label}（${l.period_time}）`);
+      lines.push(`    記錄照護員：${l.staff_name} | 系統寫入時間：${new Date(l.created_at).toLocaleString('zh-TW')}`);
+      lines.push(`    活動狀態：${(l.activity_tags || []).join('、') || '-'}`);
+      lines.push(`    吃飯狀況：${l.eat_status || '-'}（${l.eat_grams || 0} g）`);
+      lines.push(`    喝水狀況：${l.drink_status || '-'}（${l.drink_ml || 0} ml）`);
+      lines.push(`    尿尿紀錄：${peeStr}`);
+      lines.push(`    大便紀錄：${poopStr}`);
+      lines.push(`    特殊照護：${(l.special_care || []).join('、') || '無'}`);
+      lines.push(`    照護員備註：${l.note || '無'}`);
+      lines.push(`    附件圖影數量：${(l.media_files || []).length} 筆`);
+      lines.push('');
+    });
+
+    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `狗宿喜照護存證_${dog.name}_${dog.check_in_date || 'report'}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  // 複製 LINE 分享連結與報平安文案
+  const handleCopyLineShare = () => {
+    if (!currentDog) return;
+    const shareUrl = `${window.location.origin}${window.location.pathname}?owner=${currentDog.id}`;
+    const msg = `🐾【狗宿喜 Dogs Comfort Zone】${currentDog.name}今日住宿日記更新囉！\n\n📊 今日照護摘要：\n🍚 累計進食：${todayStats.totalGrams} g\n💧 累計喝水：${todayStats.totalMl} ml\n💦 尿尿 ${todayStats.totalPee} 次 / 💩 大便 ${todayStats.totalPoop} 次\n\n👉 點擊專屬連結查看照片影片與時間軸：\n${shareUrl}\n🔑 驗證密碼：您的手機末四碼`;
+    navigator.clipboard.writeText(msg);
+    showToast('已複製飼主專屬連結與 LINE 報平安訊息！');
+  };
+
+  // 飼主專屬連結頁面（無員工選單，需輸入手機末四碼）
+  if (viewMode === 'owner_public') {
+    if (loadingData) {
+      return <div className="min-h-screen flex items-center justify-center text-[#7C5E44] font-bold">載入毛孩住宿日記中...</div>;
+    }
+    if (!currentDog) {
+      return <div className="min-h-screen flex items-center justify-center text-[#7C5E44] font-bold">找不到此毛孩的住宿日記連結</div>;
+    }
+
+    if (!ownerUnlocked) {
+      return (
+        <div className="min-h-screen bg-[#FAF7F2] flex flex-col items-center justify-center p-5">
+          <div className="w-full max-w-sm bg-white rounded-3xl p-6 shadow-sm border border-[#E8DFD3] text-center space-y-5">
+            <div className="flex justify-center"><BrandLogo /></div>
+            <div className="pt-2">
+              <div className="w-14 h-14 rounded-full bg-[#F5EFE6] text-[#7C5E44] flex items-center justify-center mx-auto mb-3">
+                <Lock className="w-6 h-6" />
+              </div>
+              <h2 className="text-lg font-extrabold text-[#4A3828]">{currentDog.name} 的專屬住宿日記</h2>
+              <p className="text-xs text-[#8C6D53] mt-1">為保護毛孩隱私，請輸入飼主登記的手機號碼末四碼</p>
+            </div>
+            <div className="space-y-3">
+              <input
+                type="tel"
+                maxLength={4}
+                value={phoneInput}
+                onChange={(e) => setPhoneInput(e.target.value)}
+                placeholder="請輸入 4 位數字"
+                className="w-full text-center text-xl tracking-[0.4em] font-bold py-3 rounded-2xl border border-[#D8C8B4] bg-[#FAF7F2] focus:outline-none focus:border-[#7C5E44]"
+              />
+              {phoneError && <p className="text-xs text-rose-600 font-medium">{phoneError}</p>}
+              <button
+                type="button"
+                onClick={() => {
+                  if (phoneInput.trim() === currentDog.owner_phone_last4) {
+                    setOwnerUnlocked(true);
+                    setPhoneError('');
+                  } else {
+                    setPhoneError('手機末四碼不符，請重新確認');
+                  }
+                }}
+                className="w-full py-3 rounded-2xl bg-[#7C5E44] text-white font-bold text-sm hover:bg-[#654B35] transition"
+              >
+                解鎖查看住宿日記
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className="min-h-screen bg-[#FAF7F2] pb-12">
+        <header className="bg-white/90 backdrop-blur border-b border-[#E8DFD3] sticky top-0 z-20 px-4 py-3">
+          <div className="max-w-lg mx-auto flex items-center justify-between">
+            <BrandLogo />
+            <span className="text-[11px] px-2.5 py-1 rounded-full bg-[#F5EFE6] text-[#7C5E44] font-bold">
+              飼主專屬日記
+            </span>
+          </div>
+        </header>
+        <main className="max-w-lg mx-auto p-4 space-y-5">
+          <OwnerTimelineView
+            dog={currentDog}
+            logs={currentDogLogs}
+            todayStats={todayStats}
+            onOpenLightbox={(items, index) => setLightbox({ open: true, items, index })}
+          />
+        </main>
+        <LightboxModal lightbox={lightbox} onClose={() => setLightbox({ ...lightbox, open: false })} setLightbox={setLightbox} />
+      </div>
+    );
+  }
+
+  // 員工未登入畫面（當已設定 Supabase 時顯示真實帳號密碼登入）
+  if (isSupabaseConfigured && !staffUser) {
+    return (
+      <div className="min-h-screen bg-[#FAF7F2] flex flex-col items-center justify-center p-5">
+        <div className="w-full max-w-sm bg-white rounded-3xl p-6 shadow-sm border border-[#E8DFD3] space-y-5">
+          <div className="flex justify-center"><BrandLogo /></div>
+          <div className="text-center">
+            <h1 className="text-base font-extrabold text-[#4A3828]">員工照護系統登入</h1>
+            <p className="text-xs text-[#8C6D53] mt-1">登入後將自動綁定您的姓名作為照護記錄者</p>
+          </div>
+          <form onSubmit={handleStaffLogin} className="space-y-3">
+            <div>
+              <label className="block text-xs font-bold text-[#5C4938] mb-1">員工 Email 帳號</label>
+              <input
+                type="email"
+                required
+                value={loginEmail}
+                onChange={(e) => setLoginEmail(e.target.value)}
+                placeholder="staff@dogscomfort.tw"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#D8C8B4] bg-[#FAF7F2] text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-[#5C4938] mb-1">登入密碼</label>
+              <input
+                type="password"
+                required
+                value={loginPassword}
+                onChange={(e) => setLoginPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#D8C8B4] bg-[#FAF7F2] text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-[#5C4938] mb-1">顯示照護員姓名（選填，可覆寫顯示名稱）</label>
+              <input
+                type="text"
+                value={loginStaffName}
+                onChange={(e) => setLoginStaffName(e.target.value)}
+                placeholder="例如：林小美"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#D8C8B4] bg-[#FAF7F2] text-sm"
+              />
+            </div>
+            {authError && <p className="text-xs text-rose-600">{authError}</p>}
+            <button
+              type="submit"
+              disabled={authLoading}
+              className="w-full py-3 rounded-2xl bg-[#7C5E44] text-white font-bold text-sm hover:bg-[#654B35] transition"
+            >
+              {authLoading ? '登入中...' : '登入照護系統'}
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#FAF7F2] pb-20">
+      {/* 提示訊息 Toast */}
+      {toastMsg && (
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-[#4A3828] text-white text-xs font-bold px-4 py-2.5 rounded-full shadow-lg flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-[#F8EBC8]" />
+          <span>{toastMsg}</span>
+        </div>
+      )}
+
+      {/* 頂部導覽列 */}
+      <header className="bg-white/95 backdrop-blur border-b border-[#E8DFD3] sticky top-0 z-30">
+        <div className="max-w-xl mx-auto px-4 py-3 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <BrandLogo />
+            <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#F5EFE6] text-[#4A3828] text-xs font-bold">
+                <span className="w-2 h-2 rounded-full bg-[#6B8E78]" />
+                <span>{staffUser?.name}</span>
+              </div>
+              {isSupabaseConfigured && (
+                <button
+                  type="button"
+                  onClick={handleStaffLogout}
+                  title="登出"
+                  className="p-1.5 rounded-full text-[#8C6D53] hover:bg-[#F5EFE6]"
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {!isSupabaseConfigured && (
+            <div className="text-[11px] bg-[#F7ECEA] text-[#9E5B53] px-3 py-1.5 rounded-xl flex items-center gap-1.5">
+              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+              <span>目前尚未填入 Supabase 環境變數，正以本機展示模式運作。</span>
+            </div>
+          )}
+
+          {/* 員工端三大分頁切換 */}
+          <div className="grid grid-cols-3 gap-1.5 bg-[#F2ECE1] p-1 rounded-2xl">
+            <button
+              type="button"
+              onClick={() => setViewMode('staff')}
+              className={`py-2 rounded-xl text-xs font-bold transition ${
+                viewMode === 'staff' ? 'bg-white text-[#4A3828] shadow-sm' : 'text-[#8C6D53]'
+              }`}
+            >
+              員工回報端
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('owner_preview')}
+              className={`py-2 rounded-xl text-xs font-bold transition ${
+                viewMode === 'owner_preview' ? 'bg-white text-[#4A3828] shadow-sm' : 'text-[#8C6D53]'
+              }`}
+            >
+              飼主日記預覽
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('archive')}
+              className={`py-2 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1 ${
+                viewMode === 'archive' ? 'bg-white text-[#4A3828] shadow-sm' : 'text-[#8C6D53]'
+              }`}
+            >
+              <span>歷史封存</span>
+              <span className="px-1.5 py-0.2 rounded-full bg-[#E3D7C6] text-[10px]">{archivedDogs.length}</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-xl mx-auto p-4 space-y-4">
+        {/* 住宿毛孩選擇器（員工端與飼主預覽共用） */}
+        {viewMode !== 'archive' && (
+          <section className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-extrabold text-[#8C6D53]">目前住宿毛孩名單（{activeDogs.length} 位）</span>
+              <button
+                type="button"
+                onClick={openNewDogModal}
+                className="text-xs px-3 py-1 rounded-full bg-[#7C5E44] text-white font-bold flex items-center gap-1 hover:bg-[#654B35]"
+              >
+                <Plus className="w-3.5 h-3.5" /> 新增毛孩
+              </button>
+            </div>
+
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              {activeDogs.map((dog) => {
+                const active = currentDog?.id === dog.id;
+                return (
+                  <button
+                    key={dog.id}
+                    type="button"
+                    onClick={() => setSelectedDogId(dog.id)}
+                    className={`shrink-0 px-3.5 py-2 rounded-2xl border text-left transition ${
+                      active
+                        ? 'bg-[#7C5E44] text-white border-[#7C5E44] shadow-sm'
+                        : 'bg-[#FAF7F2] text-[#4A3828] border-[#E3D7C6] hover:bg-[#F2ECE1]'
+                    }`}
+                  >
+                    <div className="text-sm font-extrabold">{dog.name}</div>
+                    <div className={`text-[10px] ${active ? 'text-[#F8EBC8]' : 'text-[#8C6D53]'}`}>
+                      {dog.room} · {dog.breed}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {currentDog && (
+              <div className="p-3 rounded-2xl bg-[#FAF7F2] border border-[#EAE0D2] flex items-start justify-between gap-2">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-extrabold text-[#4A3828]">{currentDog.name}</span>
+                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-[#EFE7DC] text-[#7C5E44] font-bold">
+                      飼主：{currentDog.owner_name}（末四碼 {currentDog.owner_phone_last4}）
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#6E5641] leading-relaxed">
+                    📋 照護叮嚀：{currentDog.care_notes || '無特殊叮嚀'}
+                  </p>
+                </div>
+                <div className="flex flex-col gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openEditDogModal(currentDog)}
+                    className="text-[11px] px-2.5 py-1 rounded-lg bg-white border border-[#D8C8B4] text-[#7C5E44] font-bold hover:bg-[#F5EFE6]"
+                  >
+                    編輯資料
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleArchiveDog(currentDog)}
+                    className="text-[11px] px-2.5 py-1 rounded-lg bg-[#F7ECEA] text-[#9E5B53] font-bold hover:bg-[#F0DCD9]"
+                  >
+                    辦理退房
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* 員工回報表單 */}
+        {viewMode === 'staff' && currentDog && (
+          <form onSubmit={handleSubmitLog} className="space-y-4">
+            {/* 1. 照護時段選擇 + 自訂時段 */}
+            <section className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-extrabold text-[#4A3828] flex items-center gap-1.5">
+                  <Clock className="w-4 h-4 text-[#7C5E44]" /> 1. 選擇照護時段
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setShowCustomPeriodForm(!showCustomPeriodForm)}
+                  className={`text-xs px-3 py-1 rounded-full font-bold transition ${
+                    showCustomPeriodForm
+                      ? 'bg-[#C98A82] text-white'
+                      : 'bg-[#F7ECEA] text-[#9E5B53] hover:bg-[#F0DCD9]'
+                  }`}
+                >
+                  + 自訂時段
+                </button>
+              </div>
+
+              {!showCustomPeriodForm ? (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {periods.map((p) => {
+                    const active = selectedPeriodId === p.id;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => setSelectedPeriodId(p.id)}
+                        className={`p-2.5 rounded-2xl border text-left transition ${
+                          active
+                            ? 'bg-[#7C5E44] text-white border-[#7C5E44] shadow-sm'
+                            : 'bg-[#FAF7F2] text-[#4A3828] border-[#E3D7C6] hover:bg-[#F2ECE1]'
+                        }`}
+                      >
+                        <div className="text-xs font-extrabold">{p.label}</div>
+                        <div className={`text-[10px] mt-0.5 ${active ? 'text-[#F8EBC8]' : 'text-[#8C6D53]'}`}>{p.time}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="p-3.5 rounded-2xl bg-[#F7ECEA]/60 border border-[#E6C8C3] space-y-2.5">
+                  <div className="text-xs font-extrabold text-[#9E5B53]">建立額外吃飯／點心／照護時段</div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={customPeriodName}
+                      onChange={(e) => setCustomPeriodName(e.target.value)}
+                      placeholder="時段名稱（如：下午加餐）"
+                      className="px-3 py-2 text-xs rounded-xl border border-[#D8C8B4] bg-white"
+                    />
+                    <input
+                      type="text"
+                      value={customPeriodTime}
+                      onChange={(e) => setCustomPeriodTime(e.target.value)}
+                      placeholder="時間（如：15:00 - 15:20）"
+                      className="px-3 py-2 text-xs rounded-xl border border-[#D8C8B4] bg-white"
+                    />
+                  </div>
+                  <label className="flex items-center gap-2 text-xs text-[#5C4938] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={saveCustomPeriod}
+                      onChange={(e) => setSaveCustomPeriod(e.target.checked)}
+                      className="rounded text-[#7C5E44]"
+                    />
+                    <span>將此時段儲存為常用按鈕（同步給所有員工）</span>
+                  </label>
+                </div>
+              )}
+            </section>
+
+            {/* 2. 活動狀態標籤（可自訂管理） */}
+            <section className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm">
+              <EditableOptionManager
+                title="2. 活動與精神狀態（可複選）"
+                options={activityTags}
+                selected={selectedActivities}
+                accentClass="bg-[#7C5E44] text-white"
+                onToggle={(item, renamed) => {
+                  if (renamed) {
+                    setSelectedActivities((prev) => prev.map((x) => (x === item ? renamed : x)));
+                  } else {
+                    setSelectedActivities((prev) =>
+                      prev.includes(item) ? prev.filter((x) => x !== item) : [...prev, item]
+                    );
+                  }
+                }}
+                onUpdateOptions={(updated) => {
+                  setActivityTags(updated);
+                  syncCustomOption('activity_tags', updated);
+                }}
+              />
+            </section>
+
+            {/* 3. 吃飯狀況（可自訂管理）與克數 (g) */}
+            <section className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm space-y-3">
+              <EditableOptionManager
+                title="3. 吃飯狀況與克數 (g)"
+                options={eatStatuses}
+                selected={eatStatus}
+                accentClass="bg-[#A38266] text-white"
+                onToggle={(val) => setEatStatus(val)}
+                onUpdateOptions={(updated) => {
+                  setEatStatuses(updated);
+                  syncCustomOption('eat_statuses', updated);
+                }}
+              />
+              <div className="p-3 rounded-2xl bg-[#FAF7F2] border border-[#EAE0D2] space-y-2">
+                <div className="flex items-center gap-2">
+                  <Utensils className="w-4 h-4 text-[#A38266]" />
+                  <span className="text-xs font-bold text-[#4A3828]">實際進食克數：</span>
+                  <input
+                    type="number"
+                    min="0"
+                    value={eatGrams}
+                    onChange={(e) => setEatGrams(e.target.value)}
+                    placeholder="0"
+                    className="w-24 px-3 py-1.5 rounded-xl border border-[#D8C8B4] bg-white text-center text-sm font-extrabold text-[#4A3828]"
+                  />
+                  <span className="text-xs font-bold text-[#8C6D53]">g</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {[30, 50, 100, 150].map((g) => (
+                    <button
+                      key={g}
+                      type="button"
+                      onClick={() => setEatGrams((prev) => String((Number(prev) || 0) + g))}
+                      className="px-2.5 py-1 rounded-lg bg-white border border-[#E3D7C6] text-xs font-bold text-[#7C5E44] hover:bg-[#EFE7DC]"
+                    >
+                      +{g}g
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setEatGrams('')}
+                    className="px-2.5 py-1 rounded-lg bg-[#EFE7DC] text-xs font-medium text-[#8C6D53]"
+                  >
+                    清除
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            {/* 4. 喝水狀況（可自訂管理）與毫升數 (ml) */}
+            <section className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm space-y-3">
+              <EditableOptionManager
+                title="4. 喝水狀況與毫升數 (ml)"
+                options={drinkStatuses}
+                selected={drinkStatus}
+                accentClass="bg-[#6B8E78] text-white"
+                onToggle={(val) => setDrinkStatus(val)}
+                onUpdateOptions={(updated) => {
+                  setDrinkStatuses(updated);
+                  syncCustomOption('drink_statuses', updated);
+                }}
+              />
+              <div className="p-3 rounded-2xl bg-[#EDF3EF]/70 border border-[#D3E2D8] space-y-2">
+                <div className="flex items-center gap-2">
+                  <Droplets className="w-4 h-4 text-[#6B8E78]" />
+                  <span className="text-xs font-bold text-[#4A3828]">實際飲水毫升數：</span>
+                  <input
+                    type="number"
+                    min="0"
+                    value={drinkMl}
+                    onChange={(e) => setDrinkMl(e.target.value)}
+                    placeholder="0"
+                    className="w-24 px-3 py-1.5 rounded-xl border border-[#C3D6C9] bg-white text-center text-sm font-extrabold text-[#4A3828]"
+                  />
+                  <span className="text-xs font-bold text-[#6B8E78]">ml</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {[50, 100, 150, 200].map((ml) => (
+                    <button
+                      key={ml}
+                      type="button"
+                      onClick={() => setDrinkMl((prev) => String((Number(prev) || 0) + ml))}
+                      className="px-2.5 py-1 rounded-lg bg-white border border-[#C3D6C9] text-xs font-bold text-[#4E6E5A] hover:bg-[#E1ECE5]"
+                    >
+                      +{ml}ml
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setDrinkMl('')}
+                    className="px-2.5 py-1 rounded-lg bg-[#DCE8E0] text-xs font-medium text-[#4E6E5A]"
+                  >
+                    清除
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            {/* 5. 逐次獨立選擇尿尿與大便型態 */}
+            <section className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm space-y-4">
+              <div className="text-sm font-extrabold text-[#4A3828]">5. 排泄紀錄（每次皆可獨立選擇型態）</div>
+
+              {/* 尿尿次數與每次型態 */}
+              <div className="p-3 rounded-2xl bg-[#EDF3EF]/60 border border-[#D3E2D8] space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-extrabold text-[#4E6E5A]">💦 尿尿次數：{peeRecords.length} 次</span>
+                  <button
+                    type="button"
+                    onClick={() => setPeeRecords((prev) => [...prev, '正常淡黃'])}
+                    className="px-3 py-1 rounded-full bg-[#6B8E78] text-white text-xs font-bold hover:bg-[#587864]"
+                  >
+                    +1 次尿尿
+                  </button>
+                </div>
+                {peeRecords.map((type, idx) => (
+                  <div key={idx} className="bg-white p-2.5 rounded-xl border border-[#D3E2D8] space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-extrabold text-[#4E6E5A]">第 {idx + 1} 次尿尿型態：</span>
+                      <button
+                        type="button"
+                        onClick={() => setPeeRecords((prev) => prev.filter((_, i) => i !== idx))}
+                        className="text-rose-500 text-[11px] font-bold"
+                      >
+                        移除
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {PEE_TYPES.map((pt) => (
+                        <button
+                          key={pt}
+                          type="button"
+                          onClick={() => setPeeRecords((prev) => prev.map((v, i) => (i === idx ? pt : v)))}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-medium border ${
+                            type === pt
+                              ? 'bg-[#6B8E78] text-white border-[#6B8E78]'
+                              : 'bg-[#FAF7F2] text-[#5C4938] border-[#E3D7C6]'
+                          }`}
+                        >
+                          {pt}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* 大便次數與每次型態 */}
+              <div className="p-3 rounded-2xl bg-[#FAF7F2] border border-[#E3D7C6] space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-extrabold text-[#7C5E44]">💩 大便次數：{poopRecords.length} 次</span>
+                  <button
+                    type="button"
+                    onClick={() => setPoopRecords((prev) => [...prev, '正常成型'])}
+                    className="px-3 py-1 rounded-full bg-[#7C5E44] text-white text-xs font-bold hover:bg-[#654B35]"
+                  >
+                    +1 次大便
+                  </button>
+                </div>
+                {poopRecords.map((type, idx) => (
+                  <div key={idx} className="bg-white p-2.5 rounded-xl border border-[#E3D7C6] space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-extrabold text-[#7C5E44]">第 {idx + 1} 次大便型態：</span>
+                      <button
+                        type="button"
+                        onClick={() => setPoopRecords((prev) => prev.filter((_, i) => i !== idx))}
+                        className="text-rose-500 text-[11px] font-bold"
+                      >
+                        移除
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {POOP_TYPES.map((pt) => (
+                        <button
+                          key={pt}
+                          type="button"
+                          onClick={() => setPoopRecords((prev) => prev.map((v, i) => (i === idx ? pt : v)))}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-medium border ${
+                            type === pt
+                              ? 'bg-[#7C5E44] text-white border-[#7C5E44]'
+                              : 'bg-[#FAF7F2] text-[#5C4938] border-[#E3D7C6]'
+                          }`}
+                        >
+                          {pt}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            {/* 6. 特殊照護選單（可自訂管理） */}
+            <section className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm">
+              <EditableOptionManager
+                title="6. 特殊照護項目（可複選）"
+                options={specialCares}
+                selected={selectedSpecials}
+                accentClass="bg-[#C98A82] text-white"
+                onToggle={(item, renamed) => {
+                  if (renamed) {
+                    setSelectedSpecials((prev) => prev.map((x) => (x === item ? renamed : x)));
+                  } else {
+                    setSelectedSpecials((prev) =>
+                      prev.includes(item) ? prev.filter((x) => x !== item) : [...prev, item]
+                    );
+                  }
+                }}
+                onUpdateOptions={(updated) => {
+                  setSpecialCares(updated);
+                  syncCustomOption('special_cares', updated);
+                }}
+              />
+            </section>
+
+            {/* 7. 照片／影片多檔上傳與溫暖小語 */}
+            <section className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm space-y-3">
+              <div className="text-sm font-extrabold text-[#4A3828]">7. 上傳照片／短片與照護小語</div>
+              <label className="flex flex-col items-center justify-center p-4 rounded-2xl border-2 border-dashed border-[#D8C8B4] bg-[#FAF7F2] hover:bg-[#F2ECE1] cursor-pointer transition">
+                <div className="flex items-center gap-2 text-[#7C5E44] font-bold text-xs">
+                  <Camera className="w-4 h-4" />
+                  <Video className="w-4 h-4" />
+                  <span>點擊選擇多張照片或影片（支援相機拍攝與相簿多選）</span>
+                </div>
+                <input
+                  type="file"
+                  multiple
+                  accept="image/*,video/*"
+                  onChange={handleFileSelect}
+                  className="hidden"
+                />
+              </label>
+
+              {pendingFiles.length > 0 && (
+                <div className="grid grid-cols-3 gap-2">
+                  {pendingFiles.map((f, idx) => (
+                    <div key={idx} className="relative aspect-square rounded-xl overflow-hidden bg-black/5 border border-[#E3D7C6]">
+                      {f.type === 'video' ? (
+                        <video src={f.previewUrl} className="w-full h-full object-cover" />
+                      ) : (
+                        <img src={f.previewUrl} alt="" className="w-full h-full object-cover" />
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => removePendingFile(idx)}
+                        className="absolute top-1 right-1 bg-black/60 text-white rounded-full p-1"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <textarea
+                rows={3}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="寫下給飼主的溫暖觀察小語（例如：今天散步遇到小柯基，搖尾巴打招呼超有禮貌喔！）"
+                className="w-full p-3 rounded-2xl border border-[#D8C8B4] bg-[#FAF7F2] text-xs focus:outline-none focus:border-[#7C5E44]"
+              />
+
+              <div className="pt-1 flex items-center justify-between text-[11px] text-[#8C6D53]">
+                <span>自動綁定記錄者：<strong>{staffUser?.name}</strong></span>
+                <span>送出後即時同步至飼主日記</span>
+              </div>
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full py-3.5 rounded-2xl bg-[#7C5E44] text-white font-extrabold text-sm shadow-md hover:bg-[#654B35] transition disabled:opacity-50"
+              >
+                {submitting ? '正在上傳圖影並同步至雲端...' : `送出「${currentDog.name}」的照護紀錄`}
+              </button>
+            </section>
+          </form>
+        )}
+
+        {/* 飼主日記預覽 */}
+        {viewMode === 'owner_preview' && currentDog && (
+          <div className="space-y-4">
+            <div className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="text-xs font-extrabold text-[#4A3828]">分享給「{currentDog.owner_name}」的專屬連結</div>
+                <div className="text-[11px] text-[#8C6D53]">飼主開啟後需輸入手機末四碼（{currentDog.owner_phone_last4}），且看不到員工後台</div>
+              </div>
+              <button
+                type="button"
+                onClick={handleCopyLineShare}
+                className="shrink-0 px-4 py-2.5 rounded-2xl bg-[#6B8E78] text-white text-xs font-extrabold flex items-center justify-center gap-1.5 hover:bg-[#587864]"
+              >
+                <Copy className="w-3.5 h-3.5" /> 複製 LINE 分享訊息
+              </button>
+            </div>
+
+            <OwnerTimelineView
+              dog={currentDog}
+              logs={currentDogLogs}
+              todayStats={todayStats}
+              onOpenLightbox={(items, index) => setLightbox({ open: true, items, index })}
+            />
+          </div>
+        )}
+
+        {/* 歷史封存庫 */}
+        {viewMode === 'archive' && (
+          <section className="space-y-3">
+            <div className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm">
+              <h2 className="text-sm font-extrabold text-[#4A3828] flex items-center gap-1.5">
+                <Archive className="w-4 h-4 text-[#7C5E44]" /> 已退房歷史封存存證庫
+              </h2>
+              <p className="text-xs text-[#8C6D53] mt-1">
+                所有退房毛孩的照護文字、照片影片、記錄員工姓名與精準時間戳記皆永久留底保存，可隨時調閱或匯出存證報告。
+              </p>
+            </div>
+
+            {archivedDogs.length === 0 ? (
+              <div className="bg-white rounded-3xl p-8 border border-[#E8DFD3] text-center text-xs text-[#8C6D53]">
+                目前尚無已退房封存的紀錄
+              </div>
+            ) : (
+              archivedDogs.map((dog) => {
+                const count = logs.filter((l) => l.dog_id === dog.id).length;
+                return (
+                  <div key={dog.id} className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-sm font-extrabold text-[#4A3828]">
+                        {dog.name} <span className="text-xs font-normal text-[#8C6D53]">（{dog.breed} · {dog.room}）</span>
+                      </div>
+                      <div className="text-[11px] text-[#8C6D53] mt-0.5">
+                        入住：{dog.check_in_date} ｜ 退房：{dog.check_out_date} ｜ 共 {count} 筆紀錄
+                      </div>
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setArchiveDetailDog(dog)}
+                        className="px-3 py-1.5 rounded-xl bg-[#FAF7F2] border border-[#D8C8B4] text-xs font-bold text-[#7C5E44]"
+                      >
+                        檢視紀錄
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleExportReport(dog)}
+                        className="px-3 py-1.5 rounded-xl bg-[#7C5E44] text-white text-xs font-bold flex items-center gap-1"
+                      >
+                        <Download className="w-3.5 h-3.5" /> 匯出存證
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </section>
+        )}
+      </main>
+
+      {/* 新增/編輯毛孩彈窗 */}
+      {dogModalOpen && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <form onSubmit={handleSaveDog} className="bg-white w-full max-w-md rounded-3xl p-5 space-y-3.5 shadow-xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-extrabold text-[#4A3828]">{editingDog ? '編輯毛孩住宿資料' : '新增住宿毛孩'}</h3>
+              <button type="button" onClick={() => setDogModalOpen(false)} className="p-1 text-[#8C6D53]">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-xs font-bold text-[#5C4938] mb-1">毛孩名字 *</label>
+                <input
+                  type="text"
+                  required
+                  value={dogForm.name}
+                  onChange={(e) => setDogForm({ ...dogForm, name: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-[#D8C8B4] text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[#5C4938] mb-1">品種</label>
+                <input
+                  type="text"
+                  value={dogForm.breed}
+                  onChange={(e) => setDogForm({ ...dogForm, breed: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-[#D8C8B4] text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[#5C4938] mb-1">房號</label>
+                <input
+                  type="text"
+                  value={dogForm.room}
+                  onChange={(e) => setDogForm({ ...dogForm, room: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-[#D8C8B4] text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[#5C4938] mb-1">飼主姓名 *</label>
+                <input
+                  type="text"
+                  required
+                  value={dogForm.owner_name}
+                  onChange={(e) => setDogForm({ ...dogForm, owner_name: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-[#D8C8B4] text-xs"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-[#5C4938] mb-1">飼主手機末四碼（專屬連結驗證密碼）*</label>
+              <input
+                type="tel"
+                maxLength={4}
+                required
+                value={dogForm.owner_phone_last4}
+                onChange={(e) => setDogForm({ ...dogForm, owner_phone_last4: e.target.value })}
+                placeholder="例如：8821"
+                className="w-full px-3 py-2 rounded-xl border border-[#D8C8B4] text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-[#5C4938] mb-1">特殊照護叮嚀</label>
+              <textarea
+                rows={2}
+                value={dogForm.care_notes}
+                onChange={(e) => setDogForm({ ...dogForm, care_notes: e.target.value })}
+                placeholder="例如：對特定聲音敏感、需拌藥、低壓散步節奏..."
+                className="w-full px-3 py-2 rounded-xl border border-[#D8C8B4] text-xs"
+              />
+            </div>
+            <button
+              type="submit"
+              className="w-full py-3 rounded-2xl bg-[#7C5E44] text-white text-xs font-extrabold hover:bg-[#654B35]"
+            >
+              儲存資料
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* 歷史封存詳情彈窗 */}
+      {archiveDetailDog && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-[#FAF7F2] w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-3xl p-5 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between sticky top-0 bg-[#FAF7F2] pb-2 border-b border-[#E8DFD3]">
+              <div>
+                <h3 className="text-base font-extrabold text-[#4A3828]">{archiveDetailDog.name} 的歷史封存存證</h3>
+                <p className="text-[11px] text-[#8C6D53]">入住 {archiveDetailDog.check_in_date} ～ 退房 {archiveDetailDog.check_out_date}</p>
+              </div>
+              <button type="button" onClick={() => setArchiveDetailDog(null)} className="p-1 text-[#8C6D53]">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <OwnerTimelineView
+              dog={archiveDetailDog}
+              logs={logs.filter((l) => l.dog_id === archiveDetailDog.id)}
+              todayStats={{ totalGrams: 0, totalMl: 0, totalPee: 0, totalPoop: 0, count: 0 }}
+              showStaffAudit
+              onOpenLightbox={(items, index) => setLightbox({ open: true, items, index })}
+            />
+          </div>
+        </div>
+      )}
+
+      <LightboxModal lightbox={lightbox} onClose={() => setLightbox({ ...lightbox, open: false })} setLightbox={setLightbox} />
+    </div>
+  );
+}
+
+// 飼主時間軸元件
+function OwnerTimelineView({ dog, logs, todayStats, showStaffAudit = false, onOpenLightbox }) {
+  return (
+    <div className="space-y-4">
+      {/* 今日總覽卡片 */}
+      <div className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm space-y-3">
+        <div className="flex items-center justify-between">
+          <div>
+            <span className="text-[11px] font-bold text-[#9E5B53] bg-[#F7ECEA] px-2.5 py-0.5 rounded-full">正向低壓住宿日記</span>
+            <h2 className="text-lg font-extrabold text-[#4A3828] mt-1">{dog.name} 的住宿日常</h2>
+          </div>
+          <div className="text-right text-xs text-[#8C6D53]">
+            <div className="font-bold text-[#4A3828]">{dog.room}</div>
+            <div>{dog.breed}</div>
+          </div>
+        </div>
+
+        {!showStaffAudit && (
+          <div className="grid grid-cols-4 gap-2 pt-1">
+            <div className="p-2.5 rounded-2xl bg-[#FAF7F2] text-center border border-[#EAE0D2]">
+              <div className="text-[10px] text-[#8C6D53]">今日進食</div>
+              <div className="text-sm font-extrabold text-[#7C5E44] mt-0.5">{todayStats.totalGrams}g</div>
+            </div>
+            <div className="p-2.5 rounded-2xl bg-[#EDF3EF] text-center border border-[#D3E2D8]">
+              <div className="text-[10px] text-[#4E6E5A]">今日喝水</div>
+              <div className="text-sm font-extrabold text-[#4E6E5A] mt-0.5">{todayStats.totalMl}ml</div>
+            </div>
+            <div className="p-2.5 rounded-2xl bg-[#FAF7F2] text-center border border-[#EAE0D2]">
+              <div className="text-[10px] text-[#8C6D53]">今日尿尿</div>
+              <div className="text-sm font-extrabold text-[#4A3828] mt-0.5">{todayStats.totalPee}次</div>
+            </div>
+            <div className="p-2.5 rounded-2xl bg-[#FAF7F2] text-center border border-[#EAE0D2]">
+              <div className="text-[10px] text-[#8C6D53]">今日大便</div>
+              <div className="text-sm font-extrabold text-[#4A3828] mt-0.5">{todayStats.totalPoop}次</div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* 時間軸列表 */}
+      {logs.length === 0 ? (
+        <div className="bg-white rounded-3xl p-8 border border-[#E8DFD3] text-center text-xs text-[#8C6D53]">
+          目前尚未有照護紀錄，照護員完成第一筆回報後會立即顯示在這裡！
+        </div>
+      ) : (
+        <div className="space-y-3 relative before:absolute before:left-4 before:top-4 before:bottom-4 before:w-0.5 before:bg-[#E3D7C6]">
+          {logs.map((log) => (
+            <div key={log.id} className="relative pl-10">
+              <span className="absolute left-2.5 top-5 w-3.5 h-3.5 rounded-full bg-[#C98A82] border-4 border-[#FAF7F2]" />
+              <div className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <span className="text-xs font-extrabold text-[#7C5E44] bg-[#F5EFE6] px-2.5 py-0.5 rounded-full">
+                      {log.period_label}
+                    </span>
+                    <span className="text-[11px] text-[#8C6D53] ml-2">{log.log_date} · {log.period_time}</span>
+                  </div>
+                  {showStaffAudit && (
+                    <span className="text-[10px] text-[#9E5B53] font-bold">記錄者：{log.staff_name}</span>
+                  )}
+                </div>
+
+                {/* 狀態標籤列 */}
+                <div className="flex flex-wrap gap-1.5">
+                  {(log.activity_tags || []).map((t) => (
+                    <span key={t} className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#FAF7F2] border border-[#E3D7C6] text-[#5C4938] font-medium">
+                      ✨ {t}
+                    </span>
+                  ))}
+                  {log.eat_status && (
+                    <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#F5EFE6] text-[#7C5E44] font-bold">
+                      🍚 {log.eat_status}{log.eat_grams > 0 ? ` (${log.eat_grams}g)` : ''}
+                    </span>
+                  )}
+                  {log.drink_status && (
+                    <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#EDF3EF] text-[#4E6E5A] font-bold">
+                      💧 {log.drink_status}{log.drink_ml > 0 ? ` (${log.drink_ml}ml)` : ''}
+                    </span>
+                  )}
+                </div>
+
+                {/* 逐次排泄與特殊照護 */}
+                {((log.pee_records && log.pee_records.length > 0) ||
+                  (log.poop_records && log.poop_records.length > 0) ||
+                  (log.special_care && log.special_care.length > 0)) && (
+                  <div className="p-2.5 rounded-2xl bg-[#FAF7F2] text-xs space-y-1 text-[#5C4938]">
+                    {log.pee_records?.length > 0 && (
+                      <div>💦 尿尿：{log.pee_records.map((p, i) => `第${i + 1}次(${p})`).join('、')}</div>
+                    )}
+                    {log.poop_records?.length > 0 && (
+                      <div>💩 大便：{log.poop_records.map((p, i) => `第${i + 1}次(${p})`).join('、')}</div>
+                    )}
+                    {log.special_care?.length > 0 && (
+                      <div className="text-[#9E5B53] font-bold">🩺 特殊照護：{log.special_care.join('、')}</div>
+                    )}
+                  </div>
+                )}
+
+                {log.note && <p className="text-xs text-[#4A3828] leading-relaxed">{log.note}</p>}
+
+                {/* 多圖／影片展示 */}
+                {log.media_files?.length > 0 && (
+                  <div className={`grid gap-2 ${log.media_files.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
+                    {log.media_files.map((m, idx) => (
+                      <div
+                        key={idx}
+                        onClick={() => onOpenLightbox(log.media_files, idx)}
+                        className="relative rounded-2xl overflow-hidden bg-black/5 cursor-pointer aspect-video border border-[#EAE0D2]"
+                      >
+                        {m.type === 'video' ? (
+                          <video src={m.url} controls className="w-full h-full object-cover" onClick={(e) => e.stopPropagation()} />
+                        ) : (
+                          <img src={m.url} alt="" className="w-full h-full object-cover hover:scale-105 transition" />
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// 燈箱輪播元件
+function LightboxModal({ lightbox, onClose, setLightbox }) {
+  if (!lightbox.open || !lightbox.items.length) return null;
+  const current = lightbox.items[lightbox.index];
+  return (
+    <div className="fixed inset-0 bg-black/90 z-50 flex items-center justify-center p-4" onClick={onClose}>
+      <button type="button" onClick={onClose} className="absolute top-4 right-4 text-white p-2">
+        <X className="w-6 h-6" />
+      </button>
+      {lightbox.items.length > 1 && (
+        <>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setLightbox((prev) => ({ ...prev, index: (prev.index - 1 + prev.items.length) % prev.items.length }));
+            }}
+            className="absolute left-3 text-white bg-white/15 p-2 rounded-full"
+          >
+            <ChevronLeft className="w-6 h-6" />
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setLightbox((prev) => ({ ...prev, index: (prev.index + 1) % prev.items.length }));
+            }}
+            className="absolute right-3 text-white bg-white/15 p-2 rounded-full"
+          >
+            <ChevronRight className="w-6 h-6" />
+          </button>
+        </>
+      )}
+      <div className="max-w-3xl max-h-[85vh]" onClick={(e) => e.stopPropagation()}>
+        {current.type === 'video' ? (
+          <video src={current.url} controls autoPlay className="max-h-[80vh] rounded-2xl" />
+        ) : (
+          <img src={current.url} alt="" className="max-h-[80vh] rounded-2xl object-contain" />
+        )}
+      </div>
+    </div>
+  );
+}
