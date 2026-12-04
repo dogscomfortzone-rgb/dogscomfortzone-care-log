@@ -10,23 +10,14 @@ const MAX_VIDEO_BYTES = 25 * 1024 * 1024; // 25 MB 上限
 const MAX_IMAGE_DIMENSION = 1600;
 const IMAGE_JPEG_QUALITY = 0.82;
 
-// 狗宿喜三色品牌 Logo SVG（可愛狗狗 + 奶油黃小屋 + 粉橘愛心）
+// 狗宿喜正式品牌 Logo（圖片版，自動融合白底）
 const BrandLogo = () => (
-  <div className="flex items-center gap-2.5 select-none">
-    <svg width="68" height="36" viewBox="0 0 128 68" fill="none" xmlns="http://www.w3.org/2000/svg" className="shrink-0">
-      <path d="M10 24 L10 10 L21 19 L31 19 L42 10 L42 24 C44 27 45 31 45 36 L45 56 C45 58.5 43 60 40.5 60 L11.5 60 C9 60 7 58.5 7 56 L7 36 C7 31 8 27 10 24 Z" fill="#F5D5D2" stroke="#7C5E44" strokeWidth="3.2" strokeLinejoin="round"/>
-      <circle cx="19" cy="34" r="2.4" fill="#7C5E44"/>
-      <circle cx="33" cy="34" r="2.4" fill="#7C5E44"/>
-      <ellipse cx="26" cy="41" rx="3.4" ry="2.4" fill="#7C5E44"/>
-      <path d="M22 46 Q26 50 30 46" stroke="#7C5E44" strokeWidth="2.4" strokeLinecap="round" fill="none"/>
-      <path d="M45 34 L63 16 L81 34 L81 60 L45 60 Z" fill="#F8EBC8" stroke="#7C5E44" strokeWidth="3.2" strokeLinejoin="round"/>
-      <path d="M56 60 L56 44 C56 40.1 59.1 37 63 37 C66.9 37 70 40.1 70 44 L70 60 Z" fill="#FAF7F2" stroke="#7C5E44" strokeWidth="2.8" strokeLinejoin="round"/>
-      <path d="M103 58 C103 58 84 45.5 84 32.5 C84 25.5 89.2 21 95.2 21 C98.8 21 101.6 22.8 103 25.4 C104.4 22.8 107.2 21 110.8 21 C116.8 21 122 25.5 122 32.5 C122 45.5 103 58 103 58 Z" fill="#F3CBB8" stroke="#7C5E44" strokeWidth="3.2" strokeLinejoin="round"/>
-    </svg>
-    <div className="leading-tight">
-      <div className="text-lg font-extrabold tracking-wider text-[#4A3828]">狗宿喜</div>
-      <div className="text-[10px] font-bold tracking-[0.14em] text-[#8C6D53]">DOGS COMFORT ZONE</div>
-    </div>
+  <div className="flex items-center select-none">
+    <img
+      src="/logo.jpg"
+      alt="狗宿喜 DOGS COMFORT ZONE"
+      className="h-11 w-auto object-contain mix-blend-multiply"
+    />
   </div>
 );
 
