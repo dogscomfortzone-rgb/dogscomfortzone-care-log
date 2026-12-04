@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import logoImg from './logo.jpg';
 import { supabase, isSupabaseConfigured } from './supabaseClient';
 import {
   Camera, Video, Plus, Trash2, Edit3, Check, X, Lock,
@@ -14,7 +15,7 @@ const IMAGE_JPEG_QUALITY = 0.82;
 const BrandLogo = () => (
   <div className="flex items-center select-none">
     <img
-      src="/logo.jpg"
+      src={logoImg}
       alt="狗宿喜 DOGS COMFORT ZONE"
       className="h-11 w-auto object-contain mix-blend-multiply"
     />
