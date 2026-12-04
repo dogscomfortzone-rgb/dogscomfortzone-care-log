@@ -6,6 +6,10 @@ import {
   ChevronLeft, ChevronRight, AlertCircle, CheckCircle2, Copy, Calendar, RotateCcw
 } from 'lucide-react';
 
+const MAX_VIDEO_BYTES = 25 * 1024 * 1024; // 25 MB 上限
+const MAX_IMAGE_DIMENSION = 1600;
+const IMAGE_JPEG_QUALITY = 0.82;
+
 // 狗宿喜三色品牌 Logo SVG（可愛狗狗 + 奶油黃小屋 + 粉橘愛心）
 const BrandLogo = () => (
   <div className="flex items-center gap-2.5 select-none">
@@ -72,6 +76,54 @@ function parsePeriodStartMinutes(periodTime = '') {
   return Number(match[1]) * 60 + Number(match[2]);
 }
 
+// 瀏覽器端照片自動壓縮（最長邊限制 1600px、輸出 JPEG）
+async function compressImageFile(file) {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onload = () => {
+        let { width, height } = img;
+        if (width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION) {
+          if (width >= height) {
+            height = Math.round((height * MAX_IMAGE_DIMENSION) / width);
+            width = MAX_IMAGE_DIMENSION;
+          } else {
+            width = Math.round((width * MAX_IMAGE_DIMENSION) / height);
+            height = MAX_IMAGE_DIMENSION;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, width, height);
+        canvas.toBlob(
+          (blob) => {
+            if (!blob) {
+              resolve(file);
+              return;
+            }
+            const baseName = file.name.replace(/\.[^.]+$/, '') || 'photo';
+            const compressed = new File([blob], `${baseName}.jpg`, {
+              type: 'image/jpeg',
+              lastModified: Date.now(),
+            });
+            resolve(compressed.size < file.size ? compressed : file);
+          },
+          'image/jpeg',
+          IMAGE_JPEG_QUALITY
+        );
+      };
+      img.onerror = () => resolve(file);
+      img.src = ev.target.result;
+    };
+    reader.onerror = () => resolve(file);
+    reader.readAsDataURL(file);
+  });
+}
+
+// 可編輯選項管理元件（單選支援再次點擊取消＝「都不選」）
 function EditableOptionManager({
   title,
   options,
@@ -277,7 +329,6 @@ export default function App() {
   const [customPeriodTime, setCustomPeriodTime] = useState('');
   const [saveCustomPeriod, setSaveCustomPeriod] = useState(true);
 
-  // 時段管理（修改預設時段名稱與時間／刪除／還原預設6個時段）
   const [managingPeriods, setManagingPeriods] = useState(false);
   const [editingPeriodId, setEditingPeriodId] = useState(null);
   const [editingPeriodLabel, setEditingPeriodLabel] = useState('');
@@ -296,28 +347,23 @@ export default function App() {
   const [submitting, setSubmitting] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
 
-  // 已送出紀錄修改／刪除狀態（含照片／影片增刪）
   const [editingLog, setEditingLog] = useState(null);
   const [editForm, setEditForm] = useState(null);
   const [editPendingFiles, setEditPendingFiles] = useState([]);
   const [savingEdit, setSavingEdit] = useState(false);
 
-  // 毛孩新增/編輯彈窗
   const [dogModalOpen, setDogModalOpen] = useState(false);
   const [editingDog, setEditingDog] = useState(null);
   const [dogForm, setDogForm] = useState({
     name: '', breed: '', room: '', owner_name: '', owner_phone_last4: '', care_notes: ''
   });
 
-  // 燈箱輪播
   const [lightbox, setLightbox] = useState({ open: false, items: [], index: 0 });
-
-  // 封存詳情彈窗
   const [archiveDetailDog, setArchiveDetailDog] = useState(null);
 
   const showToast = (msg) => {
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(''), 3200);
+    setTimeout(() => setToastMsg(''), 3600);
   };
 
   useEffect(() => {
@@ -507,15 +553,42 @@ export default function App() {
     return { totalGrams, totalMl, totalPee, totalPoop, count: todayLogs.length };
   }, [currentDogLogs]);
 
-  const handleFileSelect = (e) => {
+  // 處理選檔：檢查超過 25MB 影片並中文提醒，照片自動壓縮
+  const processPickedFiles = async (rawFiles) => {
+    const accepted = [];
+    for (const file of rawFiles) {
+      const isVideo = file.type.startsWith('video') || /\.(mov|mp4|m4v|avi|webm)$/i.test(file.name);
+      if (isVideo) {
+        if (file.size > MAX_VIDEO_BYTES) {
+          const mb = (file.size / (1024 * 1024)).toFixed(1);
+          showToast(`影片「${file.name}」（${mb} MB）超過 25 MB 上限，請縮短秒數或調低畫質後再上傳`);
+          continue;
+        }
+        accepted.push({
+          file,
+          previewUrl: URL.createObjectURL(file),
+          type: 'video',
+        });
+      } else {
+        const compressedPhoto = await compressImageFile(file);
+        accepted.push({
+          file: compressedPhoto,
+          previewUrl: URL.createObjectURL(compressedPhoto),
+          type: 'image',
+        });
+      }
+    }
+    return accepted;
+  };
+
+  const handleFileSelect = async (e) => {
     const files = Array.from(e.target.files || []);
-    const mapped = files.map((file) => ({
-      file,
-      previewUrl: URL.createObjectURL(file),
-      type: file.type.startsWith('video') ? 'video' : 'image',
-    }));
-    setPendingFiles((prev) => [...prev, ...mapped]);
     e.target.value = '';
+    if (!files.length) return;
+    const mapped = await processPickedFiles(files);
+    if (mapped.length > 0) {
+      setPendingFiles((prev) => [...prev, ...mapped]);
+    }
   };
 
   const removePendingFile = (idx) => {
@@ -525,10 +598,17 @@ export default function App() {
   const uploadMediaItems = async (dogId, items) => {
     const uploaded = [];
     for (const item of items) {
-      if (isSupabaseConfigured && item.file) {
-        const ext = item.file.name.split('.').pop();
+      if (item.type === 'video' && item.file && item.file.size > MAX_VIDEO_BYTES) {
+        const mb = (item.file.size / (1024 * 1024)).toFixed(1);
+        throw new Error(`影片「${item.file.name}」（${mb} MB）超過 25 MB 上限，請先縮短影片或降低畫質`);
+      }
+      const targetFile = item.type === 'image' && item.file ? await compressImageFile(item.file) : item.file;
+      if (isSupabaseConfigured && targetFile) {
+        const ext = (targetFile.name.split('.').pop() || (item.type === 'video' ? 'mp4' : 'jpg')).toLowerCase();
         const filePath = `${dogId}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
-        const { error: upErr } = await supabase.storage.from('pet-media').upload(filePath, item.file);
+        const { error: upErr } = await supabase.storage.from('pet-media').upload(filePath, targetFile, {
+          contentType: targetFile.type || (item.type === 'video' ? 'video/mp4' : 'image/jpeg'),
+        });
         if (upErr) throw upErr;
         const { data: pubUrl } = supabase.storage.from('pet-media').getPublicUrl(filePath);
         uploaded.push({ url: pubUrl.publicUrl, type: item.type });
@@ -610,13 +690,17 @@ export default function App() {
       showToast(`已成功送出「${currentDog.name}」的照護紀錄！`);
     } catch (err) {
       console.error(err);
-      showToast('送出失敗：' + (err.message || '請確認儲存桶權限'));
+      const rawMsg = err.message || '';
+      if (rawMsg.includes('maximum allowed size')) {
+        showToast('檔案超過 25 MB 上限，請改傳較小的照片或縮短影片後再送出');
+      } else {
+        showToast('送出失敗：' + (rawMsg || '請確認儲存桶權限'));
+      }
     } finally {
       setSubmitting(false);
     }
   };
 
-  // 開啟修改已送出紀錄彈窗（包含既有照片／影片）
   const openEditLogModal = (log) => {
     setEditingLog(log);
     setEditPendingFiles([]);
@@ -637,15 +721,14 @@ export default function App() {
     });
   };
 
-  const handleEditFileSelect = (e) => {
+  const handleEditFileSelect = async (e) => {
     const files = Array.from(e.target.files || []);
-    const mapped = files.map((file) => ({
-      file,
-      previewUrl: URL.createObjectURL(file),
-      type: file.type.startsWith('video') ? 'video' : 'image',
-    }));
-    setEditPendingFiles((prev) => [...prev, ...mapped]);
     e.target.value = '';
+    if (!files.length) return;
+    const mapped = await processPickedFiles(files);
+    if (mapped.length > 0) {
+      setEditPendingFiles((prev) => [...prev, ...mapped]);
+    }
   };
 
   const removeExistingEditMedia = (idx) => {
@@ -701,7 +784,12 @@ export default function App() {
       setEditPendingFiles([]);
       showToast('照護紀錄與照片已更新！');
     } catch (err) {
-      showToast('修改失敗：' + (err.message || '請稍後再試'));
+      const rawMsg = err.message || '';
+      if (rawMsg.includes('maximum allowed size')) {
+        showToast('影片超過 25 MB 上限，請改傳較小的影片後再儲存');
+      } else {
+        showToast('修改失敗：' + (rawMsg || '請稍後再試'));
+      }
     } finally {
       setSavingEdit(false);
     }
@@ -990,9 +1078,9 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#FAF7F2] pb-20">
       {toastMsg && (
-        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-[#4A3828] text-white text-xs font-bold px-4 py-2.5 rounded-full shadow-lg flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-[#F8EBC8]" />
-          <span>{toastMsg}</span>
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-[#4A3828] text-white text-xs font-bold px-4 py-2.5 rounded-full shadow-lg flex items-center gap-2 max-w-[92vw]">
+          <CheckCircle2 className="w-4 h-4 text-[#F8EBC8] shrink-0" />
+          <span className="leading-snug">{toastMsg}</span>
         </div>
       )}
 
@@ -1539,7 +1627,10 @@ export default function App() {
 
             {/* 7. 照片／影片多檔上傳與溫暖小語 */}
             <section className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm space-y-3">
-              <div className="text-sm font-extrabold text-[#4A3828]">7. 上傳照片／短片與照護小語</div>
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-sm font-extrabold text-[#4A3828]">7. 上傳照片／短片與照護小語</div>
+                <span className="text-[10px] text-[#8C6D53]">照片自動壓縮 · 影片上限 25MB</span>
+              </div>
               <label className="flex flex-col items-center justify-center p-4 rounded-2xl border-2 border-dashed border-[#D8C8B4] bg-[#FAF7F2] hover:bg-[#F2ECE1] cursor-pointer transition">
                 <div className="flex items-center gap-2 text-[#7C5E44] font-bold text-xs">
                   <Camera className="w-4 h-4" />
@@ -1594,7 +1685,7 @@ export default function App() {
                 disabled={submitting}
                 className="w-full py-3.5 rounded-2xl bg-[#7C5E44] text-white font-extrabold text-sm shadow-md hover:bg-[#654B35] transition disabled:opacity-50"
               >
-                {submitting ? '正在上傳圖影並同步至雲端...' : `送出「${currentDog.name}」的照護紀錄`}
+                {submitting ? '正在壓縮圖影並同步至雲端...' : `送出「${currentDog.name}」的照護紀錄`}
               </button>
             </section>
 
@@ -1620,7 +1711,7 @@ export default function App() {
           </form>
         )}
 
-        {/* 飼主日記預覽（時間軸從早到晚顯示 + 日期篩選列） */}
+        {/* 飼主日記預覽 */}
         {viewMode === 'owner_preview' && currentDog && (
           <div className="space-y-4">
             <div className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1847,11 +1938,11 @@ export default function App() {
 
             {/* 照片／影片管理區：刪除現有圖影 + 補傳新圖影 */}
             <div className="space-y-2.5">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-[#5C4938]">
                   照片／影片管理（現有 {(editForm.media_files?.length || 0) + editPendingFiles.length} 筆）
                 </span>
-                <label className="text-xs px-3 py-1 rounded-full bg-[#EFE7DC] text-[#7C5E44] font-bold cursor-pointer hover:bg-[#E5D9C8] flex items-center gap-1">
+                <label className="text-xs px-3 py-1 rounded-full bg-[#EFE7DC] text-[#7C5E44] font-bold cursor-pointer hover:bg-[#E5D9C8] flex items-center gap-1 shrink-0">
                   <Camera className="w-3.5 h-3.5" /> + 補傳照片/影片
                   <input
                     type="file"
@@ -1922,7 +2013,7 @@ export default function App() {
               disabled={savingEdit}
               className="w-full py-3 rounded-2xl bg-[#7C5E44] text-white text-xs font-extrabold hover:bg-[#654B35] disabled:opacity-50"
             >
-              {savingEdit ? '上傳並儲存修改中...' : '確認儲存修改'}
+              {savingEdit ? '壓縮並儲存修改中...' : '確認儲存修改'}
             </button>
           </form>
         </div>
@@ -2040,7 +2131,6 @@ export default function App() {
   );
 }
 
-// 飼主時間軸元件（支援「從早到晚 asc」排序與「日期篩選列」）
 function OwnerTimelineView({
   dog,
   logs,
@@ -2298,7 +2388,6 @@ function OwnerTimelineView({
   );
 }
 
-// 燈箱輪播元件
 function LightboxModal({ lightbox, onClose, setLightbox }) {
   if (!lightbox.open || !lightbox.items.length) return null;
   const current = lightbox.items[lightbox.index];
