@@ -17,7 +17,7 @@ const BrandLogo = () => (
     <img
       src={logoImg}
       alt="狗宿喜 DOGS COMFORT ZONE"
-      className="h-11 w-auto object-contain mix-blend-multiply"
+      className="h-14 w-auto object-contain mix-blend-multiply"
     />
   </div>
 );
