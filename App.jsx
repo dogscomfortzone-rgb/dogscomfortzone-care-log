@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import logoImg from './logo.jpg';
 import { supabase, isSupabaseConfigured } from './supabaseClient';
 import {
   Camera, Video, Plus, Trash2, Edit3, Check, X, Lock,
@@ -7,17 +6,63 @@ import {
   ChevronLeft, ChevronRight, AlertCircle, CheckCircle2, Copy, Calendar, RotateCcw
 } from 'lucide-react';
 
-const MAX_VIDEO_BYTES = 25 * 1024 * 1024; // 25 MB 上限
-const MAX_IMAGE_DIMENSION = 1600;
-const IMAGE_JPEG_QUALITY = 0.82;
+const MAX_VIDEO_SIZE_MB = 25;
+const MAX_VIDEO_SIZE_BYTES = MAX_VIDEO_SIZE_MB * 1024 * 1024;
+
+// 瀏覽器端照片自動壓縮（最長邊 1600px、JPEG 品質 0.82）
+function compressImageFile(file, maxDimension = 1600, quality = 0.82) {
+  return new Promise((resolve) => {
+    if (!file || !file.type.startsWith('image/')) {
+      return resolve(file);
+    }
+    const img = new Image();
+    const objectUrl = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      let { width, height } = img;
+      if (width > maxDimension || height > maxDimension) {
+        if (width > height) {
+          height = Math.round((height * maxDimension) / width);
+          width = maxDimension;
+        } else {
+          width = Math.round((width * maxDimension) / height);
+          height = maxDimension;
+        }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, width, height);
+      canvas.toBlob(
+        (blob) => {
+          if (!blob) return resolve(file);
+          const baseName = file.name.replace(/\.[^/.]+$/, '');
+          const compressed = new File([blob], `${baseName}.jpg`, {
+            type: 'image/jpeg',
+            lastModified: Date.now(),
+          });
+          resolve(compressed.size < file.size ? compressed : file);
+        },
+        'image/jpeg',
+        quality
+      );
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(file);
+    };
+    img.src = objectUrl;
+  });
+}
 
 // 狗宿喜正式品牌 Logo（圖片版，自動融合白底）
 const BrandLogo = () => (
   <div className="flex items-center select-none">
     <img
-      src={logoImg}
+      src="/logo.jpg"
       alt="狗宿喜 DOGS COMFORT ZONE"
-      className="h-14 w-auto object-contain mix-blend-multiply"
+      className="h-11 w-auto object-contain mix-blend-multiply"
     />
   </div>
 );
@@ -68,54 +113,6 @@ function parsePeriodStartMinutes(periodTime = '') {
   return Number(match[1]) * 60 + Number(match[2]);
 }
 
-// 瀏覽器端照片自動壓縮（最長邊限制 1600px、輸出 JPEG）
-async function compressImageFile(file) {
-  return new Promise((resolve) => {
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const img = new Image();
-      img.onload = () => {
-        let { width, height } = img;
-        if (width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION) {
-          if (width >= height) {
-            height = Math.round((height * MAX_IMAGE_DIMENSION) / width);
-            width = MAX_IMAGE_DIMENSION;
-          } else {
-            width = Math.round((width * MAX_IMAGE_DIMENSION) / height);
-            height = MAX_IMAGE_DIMENSION;
-          }
-        }
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, width, height);
-        canvas.toBlob(
-          (blob) => {
-            if (!blob) {
-              resolve(file);
-              return;
-            }
-            const baseName = file.name.replace(/\.[^.]+$/, '') || 'photo';
-            const compressed = new File([blob], `${baseName}.jpg`, {
-              type: 'image/jpeg',
-              lastModified: Date.now(),
-            });
-            resolve(compressed.size < file.size ? compressed : file);
-          },
-          'image/jpeg',
-          IMAGE_JPEG_QUALITY
-        );
-      };
-      img.onerror = () => resolve(file);
-      img.src = ev.target.result;
-    };
-    reader.onerror = () => resolve(file);
-    reader.readAsDataURL(file);
-  });
-}
-
-// 可編輯選項管理元件（單選支援再次點擊取消＝「都不選」）
 function EditableOptionManager({
   title,
   options,
@@ -355,7 +352,7 @@ export default function App() {
 
   const showToast = (msg) => {
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(''), 3600);
+    setTimeout(() => setToastMsg(''), 3800);
   };
 
   useEffect(() => {
@@ -545,42 +542,39 @@ export default function App() {
     return { totalGrams, totalMl, totalPee, totalPoop, count: todayLogs.length };
   }, [currentDogLogs]);
 
-  // 處理選檔：檢查超過 25MB 影片並中文提醒，照片自動壓縮
-  const processPickedFiles = async (rawFiles) => {
+  const prepareSelectedFiles = (rawFiles) => {
     const accepted = [];
-    for (const file of rawFiles) {
-      const isVideo = file.type.startsWith('video') || /\.(mov|mp4|m4v|avi|webm)$/i.test(file.name);
-      if (isVideo) {
-        if (file.size > MAX_VIDEO_BYTES) {
-          const mb = (file.size / (1024 * 1024)).toFixed(1);
-          showToast(`影片「${file.name}」（${mb} MB）超過 25 MB 上限，請縮短秒數或調低畫質後再上傳`);
-          continue;
-        }
-        accepted.push({
-          file,
-          previewUrl: URL.createObjectURL(file),
-          type: 'video',
-        });
-      } else {
-        const compressedPhoto = await compressImageFile(file);
-        accepted.push({
-          file: compressedPhoto,
-          previewUrl: URL.createObjectURL(compressedPhoto),
-          type: 'image',
-        });
+    const oversizedVideos = [];
+
+    rawFiles.forEach((file) => {
+      const isVideo = file.type.startsWith('video');
+      if (isVideo && file.size > MAX_VIDEO_SIZE_BYTES) {
+        const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
+        oversizedVideos.push(`${file.name}（${sizeMb} MB）`);
+        return;
       }
+      accepted.push({
+        file,
+        previewUrl: URL.createObjectURL(file),
+        type: isVideo ? 'video' : 'image',
+      });
+    });
+
+    if (oversizedVideos.length > 0) {
+      window.alert(
+        `以下影片超過 ${MAX_VIDEO_SIZE_MB}MB 上限，無法上傳：\n${oversizedVideos.join('\n')}\n\n💡 建議做法：\n1. 改錄 5～10 秒以內的短片\n2. 在 iPhone「檔案 / 捷徑」中選擇「編碼媒體」轉成 1080p 或 720p 後再上傳`
+      );
     }
     return accepted;
   };
 
-  const handleFileSelect = async (e) => {
+  const handleFileSelect = (e) => {
     const files = Array.from(e.target.files || []);
-    e.target.value = '';
-    if (!files.length) return;
-    const mapped = await processPickedFiles(files);
-    if (mapped.length > 0) {
-      setPendingFiles((prev) => [...prev, ...mapped]);
+    const accepted = prepareSelectedFiles(files);
+    if (accepted.length > 0) {
+      setPendingFiles((prev) => [...prev, ...accepted]);
     }
+    e.target.value = '';
   };
 
   const removePendingFile = (idx) => {
@@ -590,17 +584,15 @@ export default function App() {
   const uploadMediaItems = async (dogId, items) => {
     const uploaded = [];
     for (const item of items) {
-      if (item.type === 'video' && item.file && item.file.size > MAX_VIDEO_BYTES) {
-        const mb = (item.file.size / (1024 * 1024)).toFixed(1);
-        throw new Error(`影片「${item.file.name}」（${mb} MB）超過 25 MB 上限，請先縮短影片或降低畫質`);
+      let fileToUpload = item.file;
+      if (fileToUpload && item.type === 'image') {
+        fileToUpload = await compressImageFile(fileToUpload);
       }
-      const targetFile = item.type === 'image' && item.file ? await compressImageFile(item.file) : item.file;
-      if (isSupabaseConfigured && targetFile) {
-        const ext = (targetFile.name.split('.').pop() || (item.type === 'video' ? 'mp4' : 'jpg')).toLowerCase();
+
+      if (isSupabaseConfigured && fileToUpload) {
+        const ext = fileToUpload.name.split('.').pop() || (item.type === 'image' ? 'jpg' : 'mp4');
         const filePath = `${dogId}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
-        const { error: upErr } = await supabase.storage.from('pet-media').upload(filePath, targetFile, {
-          contentType: targetFile.type || (item.type === 'video' ? 'video/mp4' : 'image/jpeg'),
-        });
+        const { error: upErr } = await supabase.storage.from('pet-media').upload(filePath, fileToUpload);
         if (upErr) throw upErr;
         const { data: pubUrl } = supabase.storage.from('pet-media').getPublicUrl(filePath);
         uploaded.push({ url: pubUrl.publicUrl, type: item.type });
@@ -682,11 +674,11 @@ export default function App() {
       showToast(`已成功送出「${currentDog.name}」的照護紀錄！`);
     } catch (err) {
       console.error(err);
-      const rawMsg = err.message || '';
-      if (rawMsg.includes('maximum allowed size')) {
-        showToast('檔案超過 25 MB 上限，請改傳較小的照片或縮短影片後再送出');
+      const msg = err.message || '';
+      if (msg.includes('maximum allowed size')) {
+        showToast(`送出失敗：檔案超過雲端 ${MAX_VIDEO_SIZE_MB}MB 上限，請縮短影片後重試`);
       } else {
-        showToast('送出失敗：' + (rawMsg || '請確認儲存桶權限'));
+        showToast('送出失敗：' + (msg || '請確認儲存桶權限'));
       }
     } finally {
       setSubmitting(false);
@@ -713,14 +705,13 @@ export default function App() {
     });
   };
 
-  const handleEditFileSelect = async (e) => {
+  const handleEditFileSelect = (e) => {
     const files = Array.from(e.target.files || []);
-    e.target.value = '';
-    if (!files.length) return;
-    const mapped = await processPickedFiles(files);
-    if (mapped.length > 0) {
-      setEditPendingFiles((prev) => [...prev, ...mapped]);
+    const accepted = prepareSelectedFiles(files);
+    if (accepted.length > 0) {
+      setEditPendingFiles((prev) => [...prev, ...accepted]);
     }
+    e.target.value = '';
   };
 
   const removeExistingEditMedia = (idx) => {
@@ -776,11 +767,11 @@ export default function App() {
       setEditPendingFiles([]);
       showToast('照護紀錄與照片已更新！');
     } catch (err) {
-      const rawMsg = err.message || '';
-      if (rawMsg.includes('maximum allowed size')) {
-        showToast('影片超過 25 MB 上限，請改傳較小的影片後再儲存');
+      const msg = err.message || '';
+      if (msg.includes('maximum allowed size')) {
+        showToast(`修改失敗：檔案超過雲端 ${MAX_VIDEO_SIZE_MB}MB 上限，請縮短影片後重試`);
       } else {
-        showToast('修改失敗：' + (rawMsg || '請稍後再試'));
+        showToast('修改失敗：' + (msg || '請稍後再試'));
       }
     } finally {
       setSavingEdit(false);
@@ -910,8 +901,8 @@ export default function App() {
       lines.push(`[#${idx + 1}] ${l.log_date} ${l.period_label}（${l.period_time}）`);
       lines.push(`    記錄照護員：${l.staff_name} | 系統寫入時間：${new Date(l.created_at).toLocaleString('zh-TW')}`);
       lines.push(`    活動狀態：${(l.activity_tags || []).join('、') || '-'}`);
-      lines.push(`    吃飯狀況：${l.eat_status || '未填寫'}（${l.eat_grams || 0} g）`);
-      lines.push(`    喝水狀況：${l.drink_status || '未填寫'}（${l.drink_ml || 0} ml）`);
+      lines.push(`    吃飯狀況：${l.eat_status || '未填寫'}${l.eat_grams > 0 ? `（${l.eat_grams} g）` : '（依分裝回報）'}`);
+      lines.push(`    喝水狀況：${l.drink_status || '未填寫'}${l.drink_ml > 0 ? `（${l.drink_ml} ml）` : '（依狀態回報）'}`);
       lines.push(`    尿尿紀錄：${peeStr}`);
       lines.push(`    大便紀錄：${poopStr}`);
       lines.push(`    特殊照護：${(l.special_care || []).join('、') || '無'}`);
@@ -932,7 +923,9 @@ export default function App() {
   const handleCopyLineShare = () => {
     if (!currentDog) return;
     const shareUrl = `${window.location.origin}${window.location.pathname}?owner=${currentDog.id}`;
-    const msg = `🐾【狗宿喜 Dogs Comfort Zone】${currentDog.name}今日住宿日記更新囉！\n\n📊 今日照護摘要：\n🍚 累計進食：${todayStats.totalGrams} g\n💧 累計喝水：${todayStats.totalMl} ml\n💦 尿尿 ${todayStats.totalPee} 次 / 💩 大便 ${todayStats.totalPoop} 次\n\n👉 點擊專屬連結查看照片影片與時間軸：\n${shareUrl}\n🔑 驗證密碼：您的手機末四碼`;
+    const eatSummary = todayStats.totalGrams > 0 ? `${todayStats.totalGrams} g` : '依分裝回報';
+    const drinkSummary = todayStats.totalMl > 0 ? `${todayStats.totalMl} ml` : '依狀態回報';
+    const msg = `🐾【狗宿喜 Dogs Comfort Zone】${currentDog.name}今日住宿日記更新囉！\n\n📊 今日照護摘要：\n🍚 進食累計：${eatSummary}\n💧 喝水累計：${drinkSummary}\n💦 尿尿 ${todayStats.totalPee} 次 / 💩 大便 ${todayStats.totalPoop} 次\n\n👉 點擊專屬連結查看照片影片與時間軸：\n${shareUrl}\n🔑 驗證密碼：您的手機末四碼`;
     navigator.clipboard.writeText(msg);
     showToast('已複製飼主專屬連結與 LINE 報平安訊息！');
   };
@@ -1072,7 +1065,7 @@ export default function App() {
       {toastMsg && (
         <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-[#4A3828] text-white text-xs font-bold px-4 py-2.5 rounded-full shadow-lg flex items-center gap-2 max-w-[92vw]">
           <CheckCircle2 className="w-4 h-4 text-[#F8EBC8] shrink-0" />
-          <span className="leading-snug">{toastMsg}</span>
+          <span>{toastMsg}</span>
         </div>
       )}
 
@@ -1211,7 +1204,7 @@ export default function App() {
 
         {viewMode === 'staff' && currentDog && (
           <form onSubmit={handleSubmitLog} className="space-y-4">
-            {/* 1. 照護時段選擇 + 管理修改時段時間 + 還原預設 6 個時段 */}
+            {/* 1. 照護時段選擇 */}
             <section className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-extrabold text-[#4A3828] flex items-center gap-1.5">
@@ -1264,1161 +1257,4 @@ export default function App() {
                   {periods.map((p) => (
                     <div key={p.id} className="bg-white p-2.5 rounded-xl border border-[#EAE0D2] flex items-center justify-between gap-2">
                       {editingPeriodId === p.id ? (
-                        <div className="flex-1 flex flex-col sm:flex-row gap-1.5">
-                          <input
-                            type="text"
-                            value={editingPeriodLabel}
-                            onChange={(e) => setEditingPeriodLabel(e.target.value)}
-                            placeholder="時段名稱"
-                            className="flex-1 text-xs px-2.5 py-1.5 rounded-lg border border-[#7C5E44]"
-                          />
-                          <input
-                            type="text"
-                            value={editingPeriodTime}
-                            onChange={(e) => setEditingPeriodTime(e.target.value)}
-                            placeholder="時間（如 08:30 - 09:30）"
-                            className="flex-1 text-xs px-2.5 py-1.5 rounded-lg border border-[#7C5E44]"
-                          />
-                          <div className="flex items-center gap-1 justify-end">
-                            <button
-                              type="button"
-                              onClick={() => handleSavePeriodEdit(p.id)}
-                              className="px-2.5 py-1 rounded-lg bg-[#6B8E78] text-white text-xs font-bold"
-                            >
-                              儲存
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setEditingPeriodId(null)}
-                              className="px-2 py-1 rounded-lg bg-gray-100 text-gray-600 text-xs"
-                            >
-                              取消
-                            </button>
-                          </div>
-                        </div>
-                      ) : (
-                        <>
-                          <div>
-                            <div className="text-xs font-extrabold text-[#4A3828]">{p.label}</div>
-                            <div className="text-[11px] text-[#8C6D53]">{p.time}</div>
-                          </div>
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingPeriodId(p.id);
-                                setEditingPeriodLabel(p.label);
-                                setEditingPeriodTime(p.time);
-                              }}
-                              className="p-1.5 text-[#7C5E44] hover:bg-[#F5EFE6] rounded-lg"
-                            >
-                              <Edit3 className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeletePeriod(p.id)}
-                              className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              ) : !showCustomPeriodForm ? (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {periods.map((p) => {
-                    const active = selectedPeriodId === p.id;
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() => setSelectedPeriodId(p.id)}
-                        className={`p-2.5 rounded-2xl border text-left transition ${
-                          active
-                            ? 'bg-[#7C5E44] text-white border-[#7C5E44] shadow-sm'
-                            : 'bg-[#FAF7F2] text-[#4A3828] border-[#E3D7C6] hover:bg-[#F2ECE1]'
-                        }`}
-                      >
-                        <div className="text-xs font-extrabold">{p.label}</div>
-                        <div className={`text-[10px] mt-0.5 ${active ? 'text-[#F8EBC8]' : 'text-[#8C6D53]'}`}>{p.time}</div>
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="p-3.5 rounded-2xl bg-[#F7ECEA]/60 border border-[#E6C8C3] space-y-2.5">
-                  <div className="text-xs font-extrabold text-[#9E5B53]">建立額外吃飯／點心／照護時段</div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <input
-                      type="text"
-                      value={customPeriodName}
-                      onChange={(e) => setCustomPeriodName(e.target.value)}
-                      placeholder="時段名稱（如：下午加餐）"
-                      className="px-3 py-2 text-xs rounded-xl border border-[#D8C8B4] bg-white"
-                    />
-                    <input
-                      type="text"
-                      value={customPeriodTime}
-                      onChange={(e) => setCustomPeriodTime(e.target.value)}
-                      placeholder="時間（如：15:00 - 15:20）"
-                      className="px-3 py-2 text-xs rounded-xl border border-[#D8C8B4] bg-white"
-                    />
-                  </div>
-                  <label className="flex items-center gap-2 text-xs text-[#5C4938] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={saveCustomPeriod}
-                      onChange={(e) => setSaveCustomPeriod(e.target.checked)}
-                      className="rounded text-[#7C5E44]"
-                    />
-                    <span>將此時段儲存為常用按鈕（同步給所有員工）</span>
-                  </label>
-                </div>
-              )}
-            </section>
-
-            {/* 2. 活動狀態標籤 */}
-            <section className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm">
-              <EditableOptionManager
-                title="2. 活動與精神狀態（可複選）"
-                options={activityTags}
-                selected={selectedActivities}
-                accentClass="bg-[#7C5E44] text-white"
-                onToggle={(item, renamed) => {
-                  if (renamed) {
-                    setSelectedActivities((prev) => prev.map((x) => (x === item ? renamed : x)));
-                  } else {
-                    setSelectedActivities((prev) =>
-                      prev.includes(item) ? prev.filter((x) => x !== item) : [...prev, item]
-                    );
-                  }
-                }}
-                onUpdateOptions={(updated) => {
-                  setActivityTags(updated);
-                  syncCustomOption('activity_tags', updated);
-                }}
-              />
-            </section>
-
-            {/* 3. 吃飯狀況（可選「都不選」或再次點擊取消）與克數 (g) */}
-            <section className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm space-y-3">
-              <EditableOptionManager
-                title="3. 吃飯狀況與克數 (g)"
-                options={eatStatuses}
-                selected={eatStatus}
-                allowDeselectSingle
-                accentClass="bg-[#A38266] text-white"
-                onToggle={(val) => setEatStatus(val)}
-                onUpdateOptions={(updated) => {
-                  setEatStatuses(updated);
-                  syncCustomOption('eat_statuses', updated);
-                }}
-              />
-              <div className="p-3 rounded-2xl bg-[#FAF7F2] border border-[#EAE0D2] space-y-2">
-                <div className="flex items-center gap-2">
-                  <Utensils className="w-4 h-4 text-[#A38266]" />
-                  <span className="text-xs font-bold text-[#4A3828]">實際進食克數：</span>
-                  <input
-                    type="number"
-                    min="0"
-                    value={eatGrams}
-                    onChange={(e) => setEatGrams(e.target.value)}
-                    placeholder="0"
-                    className="w-24 px-3 py-1.5 rounded-xl border border-[#D8C8B4] bg-white text-center text-sm font-extrabold text-[#4A3828]"
-                  />
-                  <span className="text-xs font-bold text-[#8C6D53]">g</span>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {[30, 50, 100, 150].map((g) => (
-                    <button
-                      key={g}
-                      type="button"
-                      onClick={() => setEatGrams((prev) => String((Number(prev) || 0) + g))}
-                      className="px-2.5 py-1 rounded-lg bg-white border border-[#E3D7C6] text-xs font-bold text-[#7C5E44] hover:bg-[#EFE7DC]"
-                    >
-                      +{g}g
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => setEatGrams('')}
-                    className="px-2.5 py-1 rounded-lg bg-[#EFE7DC] text-xs font-medium text-[#8C6D53]"
-                  >
-                    清除
-                  </button>
-                </div>
-              </div>
-            </section>
-
-            {/* 4. 喝水狀況（可選「都不選」或再次點擊取消）與毫升數 (ml) */}
-            <section className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm space-y-3">
-              <EditableOptionManager
-                title="4. 喝水狀況與毫升數 (ml)"
-                options={drinkStatuses}
-                selected={drinkStatus}
-                allowDeselectSingle
-                accentClass="bg-[#6B8E78] text-white"
-                onToggle={(val) => setDrinkStatus(val)}
-                onUpdateOptions={(updated) => {
-                  setDrinkStatuses(updated);
-                  syncCustomOption('drink_statuses', updated);
-                }}
-              />
-              <div className="p-3 rounded-2xl bg-[#EDF3EF]/70 border border-[#D3E2D8] space-y-2">
-                <div className="flex items-center gap-2">
-                  <Droplets className="w-4 h-4 text-[#6B8E78]" />
-                  <span className="text-xs font-bold text-[#4A3828]">實際飲水毫升數：</span>
-                  <input
-                    type="number"
-                    min="0"
-                    value={drinkMl}
-                    onChange={(e) => setDrinkMl(e.target.value)}
-                    placeholder="0"
-                    className="w-24 px-3 py-1.5 rounded-xl border border-[#C3D6C9] bg-white text-center text-sm font-extrabold text-[#4A3828]"
-                  />
-                  <span className="text-xs font-bold text-[#6B8E78]">ml</span>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {[50, 100, 150, 200].map((ml) => (
-                    <button
-                      key={ml}
-                      type="button"
-                      onClick={() => setDrinkMl((prev) => String((Number(prev) || 0) + ml))}
-                      className="px-2.5 py-1 rounded-lg bg-white border border-[#C3D6C9] text-xs font-bold text-[#4E6E5A] hover:bg-[#E1ECE5]"
-                    >
-                      +{ml}ml
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => setDrinkMl('')}
-                    className="px-2.5 py-1 rounded-lg bg-[#DCE8E0] text-xs font-medium text-[#4E6E5A]"
-                  >
-                    清除
-                  </button>
-                </div>
-              </div>
-            </section>
-
-            {/* 5. 逐次獨立選擇尿尿與大便型態 */}
-            <section className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm space-y-4">
-              <div className="text-sm font-extrabold text-[#4A3828]">5. 排泄紀錄（每次皆可獨立選擇型態）</div>
-
-              <div className="p-3 rounded-2xl bg-[#EDF3EF]/60 border border-[#D3E2D8] space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-extrabold text-[#4E6E5A]">💦 尿尿次數：{peeRecords.length} 次</span>
-                  <button
-                    type="button"
-                    onClick={() => setPeeRecords((prev) => [...prev, '正常淡黃'])}
-                    className="px-3 py-1 rounded-full bg-[#6B8E78] text-white text-xs font-bold hover:bg-[#587864]"
-                  >
-                    +1 次尿尿
-                  </button>
-                </div>
-                {peeRecords.map((type, idx) => (
-                  <div key={idx} className="bg-white p-2.5 rounded-xl border border-[#D3E2D8] space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-extrabold text-[#4E6E5A]">第 {idx + 1} 次尿尿型態：</span>
-                      <button
-                        type="button"
-                        onClick={() => setPeeRecords((prev) => prev.filter((_, i) => i !== idx))}
-                        className="text-rose-500 text-[11px] font-bold"
-                      >
-                        移除
-                      </button>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {PEE_TYPES.map((pt) => (
-                        <button
-                          key={pt}
-                          type="button"
-                          onClick={() => setPeeRecords((prev) => prev.map((v, i) => (i === idx ? pt : v)))}
-                          className={`px-2.5 py-1 rounded-full text-[11px] font-medium border ${
-                            type === pt
-                              ? 'bg-[#6B8E78] text-white border-[#6B8E78]'
-                              : 'bg-[#FAF7F2] text-[#5C4938] border-[#E3D7C6]'
-                          }`}
-                        >
-                          {pt}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="p-3 rounded-2xl bg-[#FAF7F2] border border-[#E3D7C6] space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-extrabold text-[#7C5E44]">💩 大便次數：{poopRecords.length} 次</span>
-                  <button
-                    type="button"
-                    onClick={() => setPoopRecords((prev) => [...prev, '正常成型'])}
-                    className="px-3 py-1 rounded-full bg-[#7C5E44] text-white text-xs font-bold hover:bg-[#654B35]"
-                  >
-                    +1 次大便
-                  </button>
-                </div>
-                {poopRecords.map((type, idx) => (
-                  <div key={idx} className="bg-white p-2.5 rounded-xl border border-[#E3D7C6] space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-extrabold text-[#7C5E44]">第 {idx + 1} 次大便型態：</span>
-                      <button
-                        type="button"
-                        onClick={() => setPoopRecords((prev) => prev.filter((_, i) => i !== idx))}
-                        className="text-rose-500 text-[11px] font-bold"
-                      >
-                        移除
-                      </button>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {POOP_TYPES.map((pt) => (
-                        <button
-                          key={pt}
-                          type="button"
-                          onClick={() => setPoopRecords((prev) => prev.map((v, i) => (i === idx ? pt : v)))}
-                          className={`px-2.5 py-1 rounded-full text-[11px] font-medium border ${
-                            type === pt
-                              ? 'bg-[#7C5E44] text-white border-[#7C5E44]'
-                              : 'bg-[#FAF7F2] text-[#5C4938] border-[#E3D7C6]'
-                          }`}
-                        >
-                          {pt}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-
-            {/* 6. 特殊照護選單 */}
-            <section className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm">
-              <EditableOptionManager
-                title="6. 特殊照護項目（可複選）"
-                options={specialCares}
-                selected={selectedSpecials}
-                accentClass="bg-[#C98A82] text-white"
-                onToggle={(item, renamed) => {
-                  if (renamed) {
-                    setSelectedSpecials((prev) => prev.map((x) => (x === item ? renamed : x)));
-                  } else {
-                    setSelectedSpecials((prev) =>
-                      prev.includes(item) ? prev.filter((x) => x !== item) : [...prev, item]
-                    );
-                  }
-                }}
-                onUpdateOptions={(updated) => {
-                  setSpecialCares(updated);
-                  syncCustomOption('special_cares', updated);
-                }}
-              />
-            </section>
-
-            {/* 7. 照片／影片多檔上傳與溫暖小語 */}
-            <section className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="text-sm font-extrabold text-[#4A3828]">7. 上傳照片／短片與照護小語</div>
-                <span className="text-[10px] text-[#8C6D53]">照片自動壓縮 · 影片上限 25MB</span>
-              </div>
-              <label className="flex flex-col items-center justify-center p-4 rounded-2xl border-2 border-dashed border-[#D8C8B4] bg-[#FAF7F2] hover:bg-[#F2ECE1] cursor-pointer transition">
-                <div className="flex items-center gap-2 text-[#7C5E44] font-bold text-xs">
-                  <Camera className="w-4 h-4" />
-                  <Video className="w-4 h-4" />
-                  <span>點擊選擇多張照片或影片（支援相機拍攝與相簿多選）</span>
-                </div>
-                <input
-                  type="file"
-                  multiple
-                  accept="image/*,video/*"
-                  onChange={handleFileSelect}
-                  className="hidden"
-                />
-              </label>
-
-              {pendingFiles.length > 0 && (
-                <div className="grid grid-cols-3 gap-2">
-                  {pendingFiles.map((f, idx) => (
-                    <div key={idx} className="relative aspect-square rounded-xl overflow-hidden bg-black/5 border border-[#E3D7C6]">
-                      {f.type === 'video' ? (
-                        <video src={f.previewUrl} className="w-full h-full object-cover" />
-                      ) : (
-                        <img src={f.previewUrl} alt="" className="w-full h-full object-cover" />
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => removePendingFile(idx)}
-                        className="absolute top-1 right-1 bg-black/60 text-white rounded-full p-1"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              <textarea
-                rows={3}
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder="寫下給飼主的溫暖觀察小語（例如：今天散步遇到小柯基，搖尾巴打招呼超有禮貌喔！）"
-                className="w-full p-3 rounded-2xl border border-[#D8C8B4] bg-[#FAF7F2] text-xs focus:outline-none focus:border-[#7C5E44]"
-              />
-
-              <div className="pt-1 flex items-center justify-between text-[11px] text-[#8C6D53]">
-                <span>自動綁定記錄者：<strong>{staffUser?.name}</strong></span>
-                <span>送出後即時同步至飼主日記</span>
-              </div>
-
-              <button
-                type="submit"
-                disabled={submitting}
-                className="w-full py-3.5 rounded-2xl bg-[#7C5E44] text-white font-extrabold text-sm shadow-md hover:bg-[#654B35] transition disabled:opacity-50"
-              >
-                {submitting ? '正在壓縮圖影並同步至雲端...' : `送出「${currentDog.name}」的照護紀錄`}
-              </button>
-            </section>
-
-            {/* 員工端已送出紀錄管理 */}
-            {currentDogLogs.length > 0 && (
-              <section className="space-y-3 pt-2">
-                <div className="text-xs font-extrabold text-[#8C6D53] px-1">
-                  已送出紀錄管理（可篩選日期，並點擊「修改」編輯文字與照片）
-                </div>
-                <OwnerTimelineView
-                  dog={currentDog}
-                  logs={currentDogLogs}
-                  sortOrder="desc"
-                  enableDateFilter
-                  hideHeaderSummary
-                  allowEditDelete
-                  onEditLog={openEditLogModal}
-                  onDeleteLog={handleDeleteLog}
-                  onOpenLightbox={(items, index) => setLightbox({ open: true, items, index })}
-                />
-              </section>
-            )}
-          </form>
-        )}
-
-        {/* 飼主日記預覽 */}
-        {viewMode === 'owner_preview' && currentDog && (
-          <div className="space-y-4">
-            <div className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <div className="text-xs font-extrabold text-[#4A3828]">分享給「{currentDog.owner_name}」的專屬連結</div>
-                <div className="text-[11px] text-[#8C6D53]">飼主開啟後需輸入手機末四碼（{currentDog.owner_phone_last4}），時間軸依「從早到晚」顯示</div>
-              </div>
-              <button
-                type="button"
-                onClick={handleCopyLineShare}
-                className="shrink-0 px-4 py-2.5 rounded-2xl bg-[#6B8E78] text-white text-xs font-extrabold flex items-center justify-center gap-1.5 hover:bg-[#587864]"
-              >
-                <Copy className="w-3.5 h-3.5" /> 複製 LINE 分享訊息
-              </button>
-            </div>
-
-            <OwnerTimelineView
-              dog={currentDog}
-              logs={currentDogLogs}
-              sortOrder="asc"
-              enableDateFilter
-              onOpenLightbox={(items, index) => setLightbox({ open: true, items, index })}
-            />
-          </div>
-        )}
-
-        {/* 歷史封存庫 */}
-        {viewMode === 'archive' && (
-          <section className="space-y-3">
-            <div className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm">
-              <h2 className="text-sm font-extrabold text-[#4A3828] flex items-center gap-1.5">
-                <Archive className="w-4 h-4 text-[#7C5E44]" /> 已退房歷史封存存證庫
-              </h2>
-              <p className="text-xs text-[#8C6D53] mt-1">
-                所有退房毛孩的照護文字、照片影片、記錄員工姓名與精準時間戳記皆永久留底保存，可隨時調閱或匯出存證報告。
-              </p>
-            </div>
-
-            {archivedDogs.length === 0 ? (
-              <div className="bg-white rounded-3xl p-8 border border-[#E8DFD3] text-center text-xs text-[#8C6D53]">
-                目前尚無已退房封存的紀錄
-              </div>
-            ) : (
-              archivedDogs.map((dog) => {
-                const count = logs.filter((l) => l.dog_id === dog.id).length;
-                return (
-                  <div key={dog.id} className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm flex items-center justify-between gap-3">
-                    <div>
-                      <div className="text-sm font-extrabold text-[#4A3828]">
-                        {dog.name} <span className="text-xs font-normal text-[#8C6D53]">（{dog.breed} · {dog.room}）</span>
-                      </div>
-                      <div className="text-[11px] text-[#8C6D53] mt-0.5">
-                        入住：{dog.check_in_date} ｜ 退房：{dog.check_out_date} ｜ 共 {count} 筆紀錄
-                      </div>
-                    </div>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setArchiveDetailDog(dog)}
-                        className="px-3 py-1.5 rounded-xl bg-[#FAF7F2] border border-[#D8C8B4] text-xs font-bold text-[#7C5E44]"
-                      >
-                        檢視紀錄
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleExportReport(dog)}
-                        className="px-3 py-1.5 rounded-xl bg-[#7C5E44] text-white text-xs font-bold flex items-center gap-1"
-                      >
-                        <Download className="w-3.5 h-3.5" /> 匯出存證
-                      </button>
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </section>
-        )}
-      </main>
-
-      {/* 修改已送出照護紀錄彈窗（含日期、時段、照片／影片刪除與補上傳） */}
-      {editingLog && editForm && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <form onSubmit={handleSaveEditLog} className="bg-white w-full max-w-lg max-h-[88vh] overflow-y-auto rounded-3xl p-5 space-y-4 shadow-xl">
-            <div className="flex items-center justify-between sticky top-0 bg-white pb-2 border-b border-[#EAE0D2] z-10">
-              <h3 className="text-base font-extrabold text-[#4A3828]">修改照護紀錄與照片</h3>
-              <button type="button" onClick={() => { setEditingLog(null); setEditForm(null); setEditPendingFiles([]); }} className="p-1 text-[#8C6D53]">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2">
-              <div>
-                <label className="block text-xs font-bold text-[#5C4938] mb-1">日期</label>
-                <input
-                  type="date"
-                  value={editForm.log_date}
-                  onChange={(e) => setEditForm({ ...editForm, log_date: e.target.value })}
-                  className="w-full px-2.5 py-2 rounded-xl border border-[#D8C8B4] text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-[#5C4938] mb-1">時段名稱</label>
-                <input
-                  type="text"
-                  value={editForm.period_label}
-                  onChange={(e) => setEditForm({ ...editForm, period_label: e.target.value })}
-                  className="w-full px-2.5 py-2 rounded-xl border border-[#D8C8B4] text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-[#5C4938] mb-1">時間區間</label>
-                <input
-                  type="text"
-                  value={editForm.period_time}
-                  onChange={(e) => setEditForm({ ...editForm, period_time: e.target.value })}
-                  className="w-full px-2.5 py-2 rounded-xl border border-[#D8C8B4] text-xs"
-                />
-              </div>
-            </div>
-
-            <EditableOptionManager
-              title="活動與精神狀態"
-              options={activityTags}
-              selected={editForm.activity_tags}
-              accentClass="bg-[#7C5E44] text-white"
-              onToggle={(item, renamed) => {
-                if (renamed) {
-                  setEditForm((prev) => ({
-                    ...prev,
-                    activity_tags: prev.activity_tags.map((x) => (x === item ? renamed : x)),
-                  }));
-                } else {
-                  setEditForm((prev) => ({
-                    ...prev,
-                    activity_tags: prev.activity_tags.includes(item)
-                      ? prev.activity_tags.filter((x) => x !== item)
-                      : [...prev.activity_tags, item],
-                  }));
-                }
-              }}
-              onUpdateOptions={(updated) => {
-                setActivityTags(updated);
-                syncCustomOption('activity_tags', updated);
-              }}
-            />
-
-            <div className="space-y-2">
-              <EditableOptionManager
-                title="吃飯狀況"
-                options={eatStatuses}
-                selected={editForm.eat_status}
-                allowDeselectSingle
-                accentClass="bg-[#A38266] text-white"
-                onToggle={(val) => setEditForm((prev) => ({ ...prev, eat_status: val }))}
-                onUpdateOptions={(updated) => {
-                  setEatStatuses(updated);
-                  syncCustomOption('eat_statuses', updated);
-                }}
-              />
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-[#5C4938]">吃飯克數：</span>
-                <input
-                  type="number"
-                  min="0"
-                  value={editForm.eat_grams}
-                  onChange={(e) => setEditForm({ ...editForm, eat_grams: e.target.value })}
-                  className="w-24 px-2.5 py-1.5 rounded-xl border border-[#D8C8B4] text-xs font-bold"
-                />
-                <span className="text-xs text-[#8C6D53]">g</span>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <EditableOptionManager
-                title="喝水狀況"
-                options={drinkStatuses}
-                selected={editForm.drink_status}
-                allowDeselectSingle
-                accentClass="bg-[#6B8E78] text-white"
-                onToggle={(val) => setEditForm((prev) => ({ ...prev, drink_status: val }))}
-                onUpdateOptions={(updated) => {
-                  setDrinkStatuses(updated);
-                  syncCustomOption('drink_statuses', updated);
-                }}
-              />
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-[#5C4938]">喝水毫升數：</span>
-                <input
-                  type="number"
-                  min="0"
-                  value={editForm.drink_ml}
-                  onChange={(e) => setEditForm({ ...editForm, drink_ml: e.target.value })}
-                  className="w-24 px-2.5 py-1.5 rounded-xl border border-[#D8C8B4] text-xs font-bold"
-                />
-                <span className="text-xs text-[#8C6D53]">ml</span>
-              </div>
-            </div>
-
-            <EditableOptionManager
-              title="特殊照護項目"
-              options={specialCares}
-              selected={editForm.special_care}
-              accentClass="bg-[#C98A82] text-white"
-              onToggle={(item, renamed) => {
-                if (renamed) {
-                  setEditForm((prev) => ({
-                    ...prev,
-                    special_care: prev.special_care.map((x) => (x === item ? renamed : x)),
-                  }));
-                } else {
-                  setEditForm((prev) => ({
-                    ...prev,
-                    special_care: prev.special_care.includes(item)
-                      ? prev.special_care.filter((x) => x !== item)
-                      : [...prev.special_care, item],
-                  }));
-                }
-              }}
-              onUpdateOptions={(updated) => {
-                setSpecialCares(updated);
-                syncCustomOption('special_cares', updated);
-              }}
-            />
-
-            {/* 照片／影片管理區：刪除現有圖影 + 補傳新圖影 */}
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-[#5C4938]">
-                  照片／影片管理（現有 {(editForm.media_files?.length || 0) + editPendingFiles.length} 筆）
-                </span>
-                <label className="text-xs px-3 py-1 rounded-full bg-[#EFE7DC] text-[#7C5E44] font-bold cursor-pointer hover:bg-[#E5D9C8] flex items-center gap-1 shrink-0">
-                  <Camera className="w-3.5 h-3.5" /> + 補傳照片/影片
-                  <input
-                    type="file"
-                    multiple
-                    accept="image/*,video/*"
-                    onChange={handleEditFileSelect}
-                    className="hidden"
-                  />
-                </label>
-              </div>
-
-              {(editForm.media_files?.length > 0 || editPendingFiles.length > 0) ? (
-                <div className="grid grid-cols-3 gap-2">
-                  {(editForm.media_files || []).map((m, idx) => (
-                    <div key={`old-${idx}`} className="relative aspect-square rounded-xl overflow-hidden bg-black/5 border border-[#E3D7C6]">
-                      {m.type === 'video' ? (
-                        <video src={m.url} className="w-full h-full object-cover" />
-                      ) : (
-                        <img src={m.url} alt="" className="w-full h-full object-cover" />
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => removeExistingEditMedia(idx)}
-                        title="刪除此張"
-                        className="absolute top-1 right-1 bg-rose-600/90 text-white rounded-full p-1 shadow"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </div>
-                  ))}
-                  {editPendingFiles.map((f, idx) => (
-                    <div key={`new-${idx}`} className="relative aspect-square rounded-xl overflow-hidden bg-black/5 border-2 border-[#6B8E78]">
-                      {f.type === 'video' ? (
-                        <video src={f.previewUrl} className="w-full h-full object-cover" />
-                      ) : (
-                        <img src={f.previewUrl} alt="" className="w-full h-full object-cover" />
-                      )}
-                      <span className="absolute bottom-1 left-1 bg-[#6B8E78] text-white text-[9px] px-1.5 py-0.2 rounded">待上傳</span>
-                      <button
-                        type="button"
-                        onClick={() => removeNewEditMedia(idx)}
-                        className="absolute top-1 right-1 bg-black/60 text-white rounded-full p-1"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="p-3 rounded-xl bg-[#FAF7F2] border border-dashed border-[#D8C8B4] text-center text-[11px] text-[#8C6D53]">
-                  此筆紀錄目前無照片或影片，可點擊右上角「+ 補傳照片/影片」新增
-                </div>
-              )}
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-[#5C4938] mb-1">照護小語</label>
-              <textarea
-                rows={3}
-                value={editForm.note}
-                onChange={(e) => setEditForm({ ...editForm, note: e.target.value })}
-                className="w-full p-3 rounded-xl border border-[#D8C8B4] bg-[#FAF7F2] text-xs"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={savingEdit}
-              className="w-full py-3 rounded-2xl bg-[#7C5E44] text-white text-xs font-extrabold hover:bg-[#654B35] disabled:opacity-50"
-            >
-              {savingEdit ? '壓縮並儲存修改中...' : '確認儲存修改'}
-            </button>
-          </form>
-        </div>
-      )}
-
-      {/* 新增/編輯毛孩彈窗 */}
-      {dogModalOpen && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <form onSubmit={handleSaveDog} className="bg-white w-full max-w-md rounded-3xl p-5 space-y-3.5 shadow-xl">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-extrabold text-[#4A3828]">{editingDog ? '編輯毛孩住宿資料' : '新增住宿毛孩'}</h3>
-              <button type="button" onClick={() => setDogModalOpen(false)} className="p-1 text-[#8C6D53]">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label className="block text-xs font-bold text-[#5C4938] mb-1">毛孩名字 *</label>
-                <input
-                  type="text"
-                  required
-                  value={dogForm.name}
-                  onChange={(e) => setDogForm({ ...dogForm, name: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border border-[#D8C8B4] text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-[#5C4938] mb-1">品種</label>
-                <input
-                  type="text"
-                  value={dogForm.breed}
-                  onChange={(e) => setDogForm({ ...dogForm, breed: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border border-[#D8C8B4] text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-[#5C4938] mb-1">房號</label>
-                <input
-                  type="text"
-                  value={dogForm.room}
-                  onChange={(e) => setDogForm({ ...dogForm, room: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border border-[#D8C8B4] text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-[#5C4938] mb-1">飼主姓名 *</label>
-                <input
-                  type="text"
-                  required
-                  value={dogForm.owner_name}
-                  onChange={(e) => setDogForm({ ...dogForm, owner_name: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border border-[#D8C8B4] text-xs"
-                />
-              </div>
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-[#5C4938] mb-1">飼主手機末四碼（專屬連結驗證密碼）*</label>
-              <input
-                type="tel"
-                maxLength={4}
-                required
-                value={dogForm.owner_phone_last4}
-                onChange={(e) => setDogForm({ ...dogForm, owner_phone_last4: e.target.value })}
-                placeholder="例如：8821"
-                className="w-full px-3 py-2 rounded-xl border border-[#D8C8B4] text-xs"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-[#5C4938] mb-1">特殊照護叮嚀</label>
-              <textarea
-                rows={2}
-                value={dogForm.care_notes}
-                onChange={(e) => setDogForm({ ...dogForm, care_notes: e.target.value })}
-                placeholder="例如：對特定聲音敏感、需拌藥、低壓散步節奏..."
-                className="w-full px-3 py-2 rounded-xl border border-[#D8C8B4] text-xs"
-              />
-            </div>
-            <button
-              type="submit"
-              className="w-full py-3 rounded-2xl bg-[#7C5E44] text-white text-xs font-extrabold hover:bg-[#654B35]"
-            >
-              儲存資料
-            </button>
-          </form>
-        </div>
-      )}
-
-      {/* 歷史封存詳情彈窗 */}
-      {archiveDetailDog && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-[#FAF7F2] w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-3xl p-5 space-y-4 shadow-xl">
-            <div className="flex items-center justify-between sticky top-0 bg-[#FAF7F2] pb-2 border-b border-[#E8DFD3] z-10">
-              <div>
-                <h3 className="text-base font-extrabold text-[#4A3828]">{archiveDetailDog.name} 的歷史封存存證</h3>
-                <p className="text-[11px] text-[#8C6D53]">入住 {archiveDetailDog.check_in_date} ～ 退房 {archiveDetailDog.check_out_date}</p>
-              </div>
-              <button type="button" onClick={() => setArchiveDetailDog(null)} className="p-1 text-[#8C6D53]">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <OwnerTimelineView
-              dog={archiveDetailDog}
-              logs={logs.filter((l) => l.dog_id === archiveDetailDog.id)}
-              sortOrder="asc"
-              enableDateFilter
-              showStaffAudit
-              onOpenLightbox={(items, index) => setLightbox({ open: true, items, index })}
-            />
-          </div>
-        </div>
-      )}
-
-      <LightboxModal lightbox={lightbox} onClose={() => setLightbox({ ...lightbox, open: false })} setLightbox={setLightbox} />
-    </div>
-  );
-}
-
-function OwnerTimelineView({
-  dog,
-  logs,
-  sortOrder = 'asc',
-  enableDateFilter = true,
-  showStaffAudit = false,
-  hideHeaderSummary = false,
-  allowEditDelete = false,
-  onEditLog,
-  onDeleteLog,
-  onOpenLightbox,
-}) {
-  const [selectedDate, setSelectedDate] = useState('ALL');
-
-  useEffect(() => {
-    setSelectedDate('ALL');
-  }, [dog?.id]);
-
-  const availableDates = useMemo(() => {
-    const set = new Set();
-    logs.forEach((l) => {
-      const d = l.log_date || l.created_at?.slice(0, 10);
-      if (d) set.add(d);
-    });
-    return Array.from(set).sort((a, b) => b.localeCompare(a));
-  }, [logs]);
-
-  const displayedLogs = useMemo(() => {
-    const filtered = selectedDate === 'ALL'
-      ? logs
-      : logs.filter((l) => (l.log_date || l.created_at?.slice(0, 10)) === selectedDate);
-
-    return [...filtered].sort((a, b) => {
-      const dateA = a.log_date || a.created_at?.slice(0, 10) || '';
-      const dateB = b.log_date || b.created_at?.slice(0, 10) || '';
-      if (sortOrder === 'asc') {
-        const dateDiff = dateA.localeCompare(dateB);
-        if (dateDiff !== 0) return dateDiff;
-        const timeDiff = parsePeriodStartMinutes(a.period_time) - parsePeriodStartMinutes(b.period_time);
-        if (timeDiff !== 0) return timeDiff;
-        return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
-      } else {
-        const dateDiff = dateB.localeCompare(dateA);
-        if (dateDiff !== 0) return dateDiff;
-        return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
-      }
-    });
-  }, [logs, selectedDate, sortOrder]);
-
-  const summaryTargetDate = useMemo(() => {
-    if (selectedDate !== 'ALL') return selectedDate;
-    const today = getLocalTodayStr();
-    if (availableDates.includes(today)) return today;
-    return availableDates[0] || today;
-  }, [selectedDate, availableDates]);
-
-  const summaryStats = useMemo(() => {
-    const targetLogs = logs.filter((l) => (l.log_date || l.created_at?.slice(0, 10)) === summaryTargetDate);
-    return {
-      totalGrams: targetLogs.reduce((acc, l) => acc + (Number(l.eat_grams) || 0), 0),
-      totalMl: targetLogs.reduce((acc, l) => acc + (Number(l.drink_ml) || 0), 0),
-      totalPee: targetLogs.reduce((acc, l) => acc + (Array.isArray(l.pee_records) ? l.pee_records.length : 0), 0),
-      totalPoop: targetLogs.reduce((acc, l) => acc + (Array.isArray(l.poop_records) ? l.poop_records.length : 0), 0),
-    };
-  }, [logs, summaryTargetDate]);
-
-  return (
-    <div className="space-y-4">
-      {!hideHeaderSummary && (
-        <div className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm space-y-3">
-          <div className="flex items-center justify-between">
-            <div>
-              <span className="text-[11px] font-bold text-[#9E5B53] bg-[#F7ECEA] px-2.5 py-0.5 rounded-full">正向低壓住宿日記</span>
-              <h2 className="text-lg font-extrabold text-[#4A3828] mt-1">{dog.name} 的住宿日常</h2>
-            </div>
-            <div className="text-right text-xs text-[#8C6D53]">
-              <div className="font-bold text-[#4A3828]">{dog.room}</div>
-              <div>{dog.breed}</div>
-            </div>
-          </div>
-
-          {!showStaffAudit && (
-            <>
-              <div className="text-[11px] text-[#8C6D53] font-bold">
-                📊 {summaryTargetDate === getLocalTodayStr() ? '今日' : summaryTargetDate} 數據累計
-              </div>
-              <div className="grid grid-cols-4 gap-2">
-                <div className="p-2.5 rounded-2xl bg-[#FAF7F2] text-center border border-[#EAE0D2]">
-                  <div className="text-[10px] text-[#8C6D53]">進食累計</div>
-                  <div className="text-sm font-extrabold text-[#7C5E44] mt-0.5">{summaryStats.totalGrams}g</div>
-                </div>
-                <div className="p-2.5 rounded-2xl bg-[#EDF3EF] text-center border border-[#D3E2D8]">
-                  <div className="text-[10px] text-[#4E6E5A]">喝水累計</div>
-                  <div className="text-sm font-extrabold text-[#4E6E5A] mt-0.5">{summaryStats.totalMl}ml</div>
-                </div>
-                <div className="p-2.5 rounded-2xl bg-[#FAF7F2] text-center border border-[#EAE0D2]">
-                  <div className="text-[10px] text-[#8C6D53]">尿尿次數</div>
-                  <div className="text-sm font-extrabold text-[#4A3828] mt-0.5">{summaryStats.totalPee}次</div>
-                </div>
-                <div className="p-2.5 rounded-2xl bg-[#FAF7F2] text-center border border-[#EAE0D2]">
-                  <div className="text-[10px] text-[#8C6D53]">大便次數</div>
-                  <div className="text-sm font-extrabold text-[#4A3828] mt-0.5">{summaryStats.totalPoop}次</div>
-                </div>
-              </div>
-            </>
-          )}
-        </div>
-      )}
-
-      {enableDateFilter && availableDates.length > 0 && (
-        <div className="bg-white rounded-2xl p-3 border border-[#E8DFD3] shadow-sm space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-extrabold text-[#5C4938] flex items-center gap-1.5">
-              <Calendar className="w-3.5 h-3.5 text-[#7C5E44]" /> 選擇查看日期（共 {availableDates.length} 天）
-            </span>
-            {sortOrder === 'asc' && (
-              <span className="text-[10px] text-[#8C6D53]">時間軸：從早到晚</span>
-            )}
-          </div>
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-            <button
-              type="button"
-              onClick={() => setSelectedDate('ALL')}
-              className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border transition ${
-                selectedDate === 'ALL'
-                  ? 'bg-[#7C5E44] text-white border-[#7C5E44]'
-                  : 'bg-[#FAF7F2] text-[#5C4938] border-[#E3D7C6] hover:bg-[#F2ECE1]'
-              }`}
-            >
-              全部日期（{logs.length}）
-            </button>
-            {availableDates.map((d) => {
-              const count = logs.filter((l) => (l.log_date || l.created_at?.slice(0, 10)) === d).length;
-              const active = selectedDate === d;
-              return (
-                <button
-                  key={d}
-                  type="button"
-                  onClick={() => setSelectedDate(d)}
-                  className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border transition ${
-                    active
-                      ? 'bg-[#7C5E44] text-white border-[#7C5E44]'
-                      : 'bg-[#FAF7F2] text-[#5C4938] border-[#E3D7C6] hover:bg-[#F2ECE1]'
-                  }`}
-                >
-                  {d === getLocalTodayStr() ? `今天 (${d.slice(5)})` : d} · {count}筆
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {displayedLogs.length === 0 ? (
-        <div className="bg-white rounded-3xl p-8 border border-[#E8DFD3] text-center text-xs text-[#8C6D53]">
-          目前尚未有照護紀錄，照護員完成第一筆回報後會立即顯示在這裡！
-        </div>
-      ) : (
-        <div className="space-y-3 relative before:absolute before:left-4 before:top-4 before:bottom-4 before:w-0.5 before:bg-[#E3D7C6]">
-          {displayedLogs.map((log) => (
-            <div key={log.id} className="relative pl-10">
-              <span className="absolute left-2.5 top-5 w-3.5 h-3.5 rounded-full bg-[#C98A82] border-4 border-[#FAF7F2]" />
-              <div className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <span className="text-xs font-extrabold text-[#7C5E44] bg-[#F5EFE6] px-2.5 py-0.5 rounded-full">
-                      {log.period_label}
-                    </span>
-                    <span className="text-[11px] text-[#8C6D53] ml-2">{log.log_date} · {log.period_time}</span>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {showStaffAudit && (
-                      <span className="text-[10px] text-[#9E5B53] font-bold">記錄者：{log.staff_name}</span>
-                    )}
-                    {allowEditDelete && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => onEditLog && onEditLog(log)}
-                          className="text-[11px] px-2 py-0.5 rounded-lg bg-[#FAF7F2] border border-[#D8C8B4] text-[#7C5E44] font-bold hover:bg-[#EFE7DC]"
-                        >
-                          修改
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onDeleteLog && onDeleteLog(log)}
-                          className="text-[11px] px-2 py-0.5 rounded-lg bg-[#F7ECEA] text-[#9E5B53] font-bold hover:bg-[#F0DCD9]"
-                        >
-                          刪除
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap gap-1.5">
-                  {(log.activity_tags || []).map((t) => (
-                    <span key={t} className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#FAF7F2] border border-[#E3D7C6] text-[#5C4938] font-medium">
-                      ✨ {t}
-                    </span>
-                  ))}
-                  {(log.eat_status || log.eat_grams > 0) && (
-                    <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#F5EFE6] text-[#7C5E44] font-bold">
-                      🍚 {log.eat_status ? `${log.eat_status}` : '進食量'}{log.eat_grams > 0 ? ` (${log.eat_grams}g)` : ''}
-                    </span>
-                  )}
-                  {(log.drink_status || log.drink_ml > 0) && (
-                    <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#EDF3EF] text-[#4E6E5A] font-bold">
-                      💧 {log.drink_status ? `${log.drink_status}` : '飲水量'}{log.drink_ml > 0 ? ` (${log.drink_ml}ml)` : ''}
-                    </span>
-                  )}
-                </div>
-
-                {((log.pee_records && log.pee_records.length > 0) ||
-                  (log.poop_records && log.poop_records.length > 0) ||
-                  (log.special_care && log.special_care.length > 0)) && (
-                  <div className="p-2.5 rounded-2xl bg-[#FAF7F2] text-xs space-y-1 text-[#5C4938]">
-                    {log.pee_records?.length > 0 && (
-                      <div>💦 尿尿：{log.pee_records.map((p, i) => `第${i + 1}次(${p})`).join('、')}</div>
-                    )}
-                    {log.poop_records?.length > 0 && (
-                      <div>💩 大便：{log.poop_records.map((p, i) => `第${i + 1}次(${p})`).join('、')}</div>
-                    )}
-                    {log.special_care?.length > 0 && (
-                      <div className="text-[#9E5B53] font-bold">🩺 特殊照護：{log.special_care.join('、')}</div>
-                    )}
-                  </div>
-                )}
-
-                {log.note && <p className="text-xs text-[#4A3828] leading-relaxed">{log.note}</p>}
-
-                {log.media_files?.length > 0 && (
-                  <div className={`grid gap-2 ${log.media_files.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
-                    {log.media_files.map((m, idx) => (
-                      <div
-                        key={idx}
-                        onClick={() => onOpenLightbox(log.media_files, idx)}
-                        className="relative rounded-2xl overflow-hidden bg-black/5 cursor-pointer aspect-video border border-[#EAE0D2]"
-                      >
-                        {m.type === 'video' ? (
-                          <video src={m.url} controls className="w-full h-full object-cover" onClick={(e) => e.stopPropagation()} />
-                        ) : (
-                          <img src={m.url} alt="" className="w-full h-full object-cover hover:scale-105 transition" />
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function LightboxModal({ lightbox, onClose, setLightbox }) {
-  if (!lightbox.open || !lightbox.items.length) return null;
-  const current = lightbox.items[lightbox.index];
-  return (
-    <div className="fixed inset-0 bg-black/90 z-50 flex items-center justify-center p-4" onClick={onClose}>
-      <button type="button" onClick={onClose} className="absolute top-4 right-4 text-white p-2">
-        <X className="w-6 h-6" />
-      </button>
-      {lightbox.items.length > 1 && (
-        <>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setLightbox((prev) => ({ ...prev, index: (prev.index - 1 + prev.items.length) % prev.items.length }));
-            }}
-            className="absolute left-3 text-white bg-white/15 p-2 rounded-full"
-          >
-            <ChevronLeft className="w-6 h-6" />
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setLightbox((prev) => ({ ...prev, index: (prev.index + 1) % prev.items.length }));
-            }}
-            className="absolute right-3 text-white bg-white/15 p-2 rounded-full"
-          >
-            <ChevronRight className="w-6 h-6" />
-          </button>
-        </>
-      )}
-      <div className="max-w-3xl max-h-[85vh]" onClick={(e) => e.stopPropagation()}>
-        {current.type === 'video' ? (
-          <video src={current.url} controls autoPlay className="max-h-[80vh] rounded-2xl" />
-        ) : (
-          <img src={current.url} alt="" className="max-h-[80vh] rounded-2xl object-contain" />
-        )}
-      </div>
-    </div>
-  );
-}
+                        <div
