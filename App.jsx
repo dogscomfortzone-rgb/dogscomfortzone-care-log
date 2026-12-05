@@ -686,6 +686,7 @@ export default function App() {
     }
   };
 
+  // 開啟修改已送出照護紀錄彈窗（含尿尿／大便次數與每次型態、照片／影片）
   const openEditLogModal = (log) => {
     setEditingLog(log);
     setEditPendingFiles([]);
@@ -766,7 +767,7 @@ export default function App() {
       setEditingLog(null);
       setEditForm(null);
       setEditPendingFiles([]);
-      showToast('照護紀錄與照片已更新！');
+      showToast('照護紀錄、排泄狀態與照片已更新！');
     } catch (err) {
       const msg = err.message || '';
       if (msg.includes('maximum allowed size')) {
@@ -997,6 +998,7 @@ export default function App() {
             logs={currentDogLogs}
             sortOrder="asc"
             enableDateFilter
+            defaultDateMode="today"
             onOpenLightbox={(items, index) => setLightbox({ open: true, items, index })}
           />
         </main>
@@ -1673,17 +1675,18 @@ export default function App() {
               </button>
             </section>
 
-            {/* 員工端已送出紀錄管理 */}
+            {/* 員工端已送出紀錄管理（預設顯示今天，點選日期可看其他天） */}
             {currentDogLogs.length > 0 && (
               <section className="space-y-3 pt-2">
                 <div className="text-xs font-extrabold text-[#8C6D53] px-1">
-                  已送出紀錄管理（可篩選日期，並點擊「修改」編輯文字與照片）
+                  已送出紀錄管理（預設顯示今天，可切換日期查看其他天並修改）
                 </div>
                 <OwnerTimelineView
                   dog={currentDog}
                   logs={currentDogLogs}
                   sortOrder="desc"
                   enableDateFilter
+                  defaultDateMode="today"
                   hideHeaderSummary
                   allowEditDelete
                   onEditLog={openEditLogModal}
@@ -1695,13 +1698,13 @@ export default function App() {
           </form>
         )}
 
-        {/* 飼主日記預覽 */}
+        {/* 飼主日記預覽（預設顯示今天，點選日期才載入其他天，以省流量） */}
         {viewMode === 'owner_preview' && currentDog && (
           <div className="space-y-4">
             <div className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <div className="text-xs font-extrabold text-[#4A3828]">分享給「{currentDog.owner_name}」的專屬連結</div>
-                <div className="text-[11px] text-[#8C6D53]">飼主開啟後需輸入手機末四碼（{currentDog.owner_phone_last4}），時間軸依「從早到晚」顯示</div>
+                <div className="text-[11px] text-[#8C6D53]">預設顯示今天紀錄以節省流量；點選日期可切換其他天（從早到晚）</div>
               </div>
               <button
                 type="button"
@@ -1717,6 +1720,7 @@ export default function App() {
               logs={currentDogLogs}
               sortOrder="asc"
               enableDateFilter
+              defaultDateMode="today"
               onOpenLightbox={(items, index) => setLightbox({ open: true, items, index })}
             />
           </div>
@@ -1775,7 +1779,7 @@ export default function App() {
         )}
       </main>
 
-      {/* 修改已送出照護紀錄彈窗 */}
+      {/* 修改已送出照護紀錄彈窗（含尿尿／大便次數與每次型態、照片／影片增刪） */}
       {editingLog && editForm && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <form onSubmit={handleSaveEditLog} className="bg-white w-full max-w-lg max-h-[88vh] overflow-y-auto rounded-3xl p-5 space-y-4 shadow-xl">
@@ -1862,6 +1866,7 @@ export default function App() {
                   min="0"
                   value={editForm.eat_grams}
                   onChange={(e) => setEditForm({ ...editForm, eat_grams: e.target.value })}
+                  placeholder="未填"
                   className="w-24 px-2.5 py-1.5 rounded-xl border border-[#D8C8B4] text-xs font-bold"
                 />
                 <span className="text-xs text-[#8C6D53]">g</span>
@@ -1888,9 +1893,133 @@ export default function App() {
                   min="0"
                   value={editForm.drink_ml}
                   onChange={(e) => setEditForm({ ...editForm, drink_ml: e.target.value })}
+                  placeholder="未填"
                   className="w-24 px-2.5 py-1.5 rounded-xl border border-[#D8C8B4] text-xs font-bold"
                 />
                 <span className="text-xs text-[#8C6D53]">ml</span>
+              </div>
+            </div>
+
+            {/* 排泄紀錄完整增刪改（尿尿次數／每次型態 & 大便次數／每次型態） */}
+            <div className="space-y-3">
+              <div className="text-xs font-extrabold text-[#4A3828]">排泄紀錄（可新增、刪除或修改每次型態）</div>
+
+              {/* 尿尿修改區 */}
+              <div className="p-3 rounded-2xl bg-[#EDF3EF]/60 border border-[#D3E2D8] space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-extrabold text-[#4E6E5A]">💦 尿尿次數：{editForm.pee_records.length} 次</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditForm((prev) => ({
+                        ...prev,
+                        pee_records: [...prev.pee_records, '正常淡黃'],
+                      }))
+                    }
+                    className="px-3 py-1 rounded-full bg-[#6B8E78] text-white text-xs font-bold hover:bg-[#587864]"
+                  >
+                    +1 次尿尿
+                  </button>
+                </div>
+                {editForm.pee_records.map((type, idx) => (
+                  <div key={idx} className="bg-white p-2.5 rounded-xl border border-[#D3E2D8] space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-extrabold text-[#4E6E5A]">第 {idx + 1} 次尿尿型態：</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditForm((prev) => ({
+                            ...prev,
+                            pee_records: prev.pee_records.filter((_, i) => i !== idx),
+                          }))
+                        }
+                        className="text-rose-500 text-[11px] font-bold"
+                      >
+                        移除
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {PEE_TYPES.map((pt) => (
+                        <button
+                          key={pt}
+                          type="button"
+                          onClick={() =>
+                            setEditForm((prev) => ({
+                              ...prev,
+                              pee_records: prev.pee_records.map((v, i) => (i === idx ? pt : v)),
+                            }))
+                          }
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-medium border ${
+                            type === pt
+                              ? 'bg-[#6B8E78] text-white border-[#6B8E78]'
+                              : 'bg-[#FAF7F2] text-[#5C4938] border-[#E3D7C6]'
+                          }`}
+                        >
+                          {pt}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* 大便修改區 */}
+              <div className="p-3 rounded-2xl bg-[#FAF7F2] border border-[#E3D7C6] space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-extrabold text-[#7C5E44]">💩 大便次數：{editForm.poop_records.length} 次</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditForm((prev) => ({
+                        ...prev,
+                        poop_records: [...prev.poop_records, '正常成型'],
+                      }))
+                    }
+                    className="px-3 py-1 rounded-full bg-[#7C5E44] text-white text-xs font-bold hover:bg-[#654B35]"
+                  >
+                    +1 次大便
+                  </button>
+                </div>
+                {editForm.poop_records.map((type, idx) => (
+                  <div key={idx} className="bg-white p-2.5 rounded-xl border border-[#E3D7C6] space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-extrabold text-[#7C5E44]">第 {idx + 1} 次大便型態：</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditForm((prev) => ({
+                            ...prev,
+                            poop_records: prev.poop_records.filter((_, i) => i !== idx),
+                          }))
+                        }
+                        className="text-rose-500 text-[11px] font-bold"
+                      >
+                        移除
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {POOP_TYPES.map((pt) => (
+                        <button
+                          key={pt}
+                          type="button"
+                          onClick={() =>
+                            setEditForm((prev) => ({
+                              ...prev,
+                              poop_records: prev.poop_records.map((v, i) => (i === idx ? pt : v)),
+                            }))
+                          }
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-medium border ${
+                            type === pt
+                              ? 'bg-[#7C5E44] text-white border-[#7C5E44]'
+                              : 'bg-[#FAF7F2] text-[#5C4938] border-[#E3D7C6]'
+                          }`}
+                        >
+                          {pt}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
 
@@ -1920,7 +2049,6 @@ export default function App() {
               }}
             />
 
-            {/* 照片／影片管理區 */}
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-[#5C4938]">
@@ -2103,6 +2231,7 @@ export default function App() {
               logs={logs.filter((l) => l.dog_id === archiveDetailDog.id)}
               sortOrder="asc"
               enableDateFilter
+              defaultDateMode="today"
               showStaffAudit
               onOpenLightbox={(items, index) => setLightbox({ open: true, items, index })}
             />
@@ -2115,12 +2244,13 @@ export default function App() {
   );
 }
 
-// 飼主時間軸元件
+// 飼主時間軸元件（預設僅顯示「今天」省流量、支援日期切換與「從早到晚 asc」排序）
 function OwnerTimelineView({
   dog,
   logs,
   sortOrder = 'asc',
   enableDateFilter = true,
+  defaultDateMode = 'today',
   showStaffAudit = false,
   hideHeaderSummary = false,
   allowEditDelete = false,
@@ -2128,12 +2258,6 @@ function OwnerTimelineView({
   onDeleteLog,
   onOpenLightbox,
 }) {
-  const [selectedDate, setSelectedDate] = useState('ALL');
-
-  useEffect(() => {
-    setSelectedDate('ALL');
-  }, [dog?.id]);
-
   const availableDates = useMemo(() => {
     const set = new Set();
     logs.forEach((l) => {
@@ -2142,6 +2266,19 @@ function OwnerTimelineView({
     });
     return Array.from(set).sort((a, b) => b.localeCompare(a));
   }, [logs]);
+
+  const initialDate = useMemo(() => {
+    if (defaultDateMode === 'all') return 'ALL';
+    const today = getLocalTodayStr();
+    if (availableDates.includes(today)) return today;
+    return availableDates[0] || today;
+  }, [defaultDateMode, availableDates]);
+
+  const [selectedDate, setSelectedDate] = useState(initialDate);
+
+  useEffect(() => {
+    setSelectedDate(initialDate);
+  }, [dog?.id, initialDate]);
 
   const displayedLogs = useMemo(() => {
     const filtered = selectedDate === 'ALL'
@@ -2241,24 +2378,16 @@ function OwnerTimelineView({
         <div className="bg-white rounded-2xl p-3 border border-[#E8DFD3] shadow-sm space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-xs font-extrabold text-[#5C4938] flex items-center gap-1.5">
-              <Calendar className="w-3.5 h-3.5 text-[#7C5E44]" /> 選擇查看日期（共 {availableDates.length} 天）
+              <Calendar className="w-3.5 h-3.5 text-[#7C5E44]" />
+              {selectedDate === 'ALL'
+                ? `目前檢視全部日期（共 ${availableDates.length} 天）`
+                : `目前僅顯示 ${selectedDate === getLocalTodayStr() ? '今天' : selectedDate}（省流量模式）`}
             </span>
             {sortOrder === 'asc' && (
               <span className="text-[10px] text-[#8C6D53]">時間軸：從早到晚</span>
             )}
           </div>
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-            <button
-              type="button"
-              onClick={() => setSelectedDate('ALL')}
-              className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border transition ${
-                selectedDate === 'ALL'
-                  ? 'bg-[#7C5E44] text-white border-[#7C5E44]'
-                  : 'bg-[#FAF7F2] text-[#5C4938] border-[#E3D7C6] hover:bg-[#F2ECE1]'
-              }`}
-            >
-              全部日期（{logs.length}）
-            </button>
             {availableDates.map((d) => {
               const count = logs.filter((l) => (l.log_date || l.created_at?.slice(0, 10)) === d).length;
               const active = selectedDate === d;
@@ -2277,13 +2406,26 @@ function OwnerTimelineView({
                 </button>
               );
             })}
+            <button
+              type="button"
+              onClick={() => setSelectedDate('ALL')}
+              className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border transition ${
+                selectedDate === 'ALL'
+                  ? 'bg-[#7C5E44] text-white border-[#7C5E44]'
+                  : 'bg-[#FAF7F2] text-[#8C6D53] border-[#E3D7C6] hover:bg-[#F2ECE1]'
+              }`}
+            >
+              全部日期（{logs.length}）
+            </button>
           </div>
         </div>
       )}
 
       {displayedLogs.length === 0 ? (
         <div className="bg-white rounded-3xl p-8 border border-[#E8DFD3] text-center text-xs text-[#8C6D53]">
-          目前尚未有照護紀錄，照護員完成第一筆回報後會立即顯示在這裡！
+          {selectedDate === getLocalTodayStr()
+            ? '今天尚未有照護紀錄，照護員完成第一筆回報後會立即顯示在這裡！（可點上方日期按鈕查看其他天）'
+            : '目前尚未有照護紀錄，照護員完成第一筆回報後會立即顯示在這裡！'}
         </div>
       ) : (
         <div className="space-y-3 relative before:absolute before:left-4 before:top-4 before:bottom-4 before:w-0.5 before:bg-[#E3D7C6]">
