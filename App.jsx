@@ -574,13 +574,43 @@ export default function App() {
   };
 
   const handleFileSelect = (e) => {
-    const files = Array.from(e.target.files || []);
-    const accepted = prepareSelectedFiles(files);
-    if (accepted.length > 0) {
-      setPendingFiles((prev) => [...prev, ...accepted]);
-    }
+  const files = Array.from(e.target.files || []);
+  const currentCount = Array.isArray(pendingFiles) ? pendingFiles.length : 0;
+  const remainingSlots = MAX_PHOTOS_PER_LOG - currentCount;
+
+  if (remainingSlots <= 0) {
+    alert(`每個時刻最多只能上傳 ${MAX_PHOTOS_PER_LOG} 張照片喔！`);
     e.target.value = '';
-  };
+    return;
+  }
+
+  // 1. 擋掉影片與非圖片檔案
+  const imageFiles = files.filter((file) => {
+    if (!file.type || !file.type.startsWith('image/')) {
+      alert(`目前僅開放上傳照片，影片「${file.name}」請改由官方 LINE 傳送。`);
+      return false;
+    }
+    return true;
+  });
+
+  if (imageFiles.length === 0) {
+    e.target.value = '';
+    return;
+  }
+
+  // 2. 限制每個時刻總數不超過 5 張
+  let filesToPrepare = imageFiles;
+  if (imageFiles.length > remainingSlots) {
+    alert(`每個時刻最多 ${MAX_PHOTOS_PER_LOG} 張照片，目前還可加入 ${remainingSlots} 張，將只保留前 ${remainingSlots} 張。`);
+    filesToPrepare = imageFiles.slice(0, remainingSlots);
+  }
+
+  const accepted = prepareSelectedFiles(filesToPrepare);
+  if (accepted.length > 0) {
+    setPendingFiles((prev) => [...prev, ...accepted].slice(0, MAX_PHOTOS_PER_LOG));
+  }
+  e.target.value = '';
+};
 
   const removePendingFile = (idx) => {
     setPendingFiles((prev) => prev.filter((_, i) => i !== idx));
