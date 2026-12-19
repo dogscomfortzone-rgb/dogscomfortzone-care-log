@@ -7,17 +7,21 @@ import {
   ChevronLeft, ChevronRight, AlertCircle, CheckCircle2, Copy, Calendar, RotateCcw
 } from 'lucide-react';
 
-const MAX_VIDEO_SIZE_MB = 25;
-const MAX_VIDEO_SIZE_BYTES = MAX_VIDEO_SIZE_MB * 1024 * 1024;
+const MAX_PHOTOS_PER_LOG = 5;
+const MAX_IMAGE_SIZE_MB = 2;
+const MAX_IMAGE_SIZE_BYTES = MAX_IMAGE_SIZE_MB * 1024 * 1024;
 
-// 瀏覽器端照片自動壓縮（最長邊 1600px、JPEG 品質 0.82）
-function compressImageFile(file, maxDimension = 1600, quality = 0.82) {
-  return new Promise((resolve) => {
+// 瀏覽器端照片自動壓縮（最長邊 1280px、JPEG 品質 0.72；非圖片直接拒絕）
+function compressImageFile(file, maxDimension = 1280, quality = 0.72) {
+  return new Promise((resolve, reject) => {
     if (!file || !file.type.startsWith('image/')) {
-      return resolve(file);
+      reject(new Error('目前僅開放上傳照片，影片請改由官方 LINE 傳送。'));
+      return;
     }
+
     const img = new Image();
     const objectUrl = URL.createObjectURL(file);
+
     img.onload = () => {
       URL.revokeObjectURL(objectUrl);
       let { width, height } = img;
