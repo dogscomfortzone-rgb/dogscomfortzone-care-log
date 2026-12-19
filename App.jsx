@@ -9,7 +9,6 @@ import {
 
 const MAX_PHOTOS_PER_LOG = 5;
 const MAX_IMAGE_SIZE_MB = 2;
-const MAX_IMAGE_SIZE_BYTES = MAX_IMAGE_SIZE_MB * 1024 * 1024;
 
 // 瀏覽器端照片自動壓縮（最長邊 1280px、JPEG 品質 0.72；非圖片直接拒絕）
 function compressImageFile(file, maxDimension = 1280, quality = 0.72) {
@@ -548,72 +547,70 @@ export default function App() {
   }, [currentDogLogs]);
 
   const prepareSelectedFiles = (rawFiles) => {
-  const accepted = [];
-  const rejectedVideos = [];
+    const accepted = [];
+    const rejectedVideos = [];
 
-  rawFiles.forEach((file) => {
-    const isVideo = file.type?.startsWith('video/') || file.type?.startsWith('video');
-    const isImage = file.type?.startsWith('image/');
+    rawFiles.forEach((file) => {
+      const isVideo = file.type?.startsWith('video/') || file.type?.startsWith('video');
+      const isImage = file.type?.startsWith('image/');
 
-    if (isVideo || !isImage) {
-      rejectedVideos.push(file.name);
+      if (isVideo || !isImage) {
+        rejectedVideos.push(file.name);
+        return;
+      }
+
+      accepted.push({
+        file,
+        type: 'image',
+        previewUrl: URL.createObjectURL(file),
+      });
+    });
+
+    if (rejectedVideos.length > 0) {
+      alert(
+        `目前系統僅開放上傳照片，以下檔案已略過（短片請改由官方 LINE 傳送）：\n${rejectedVideos.join('\n')}`
+      );
+    }
+
+    return accepted;
+  };
+
+  const handleFileSelect = (e) => {
+    const files = Array.from(e.target.files || []);
+    const currentCount = Array.isArray(pendingFiles) ? pendingFiles.length : 0;
+    const remainingSlots = MAX_PHOTOS_PER_LOG - currentCount;
+
+    if (remainingSlots <= 0) {
+      alert(`每個時刻最多只能上傳 ${MAX_PHOTOS_PER_LOG} 張照片喔！`);
+      e.target.value = '';
       return;
     }
 
-    accepted.push({
-      file,
-      type: 'image',
-      previewUrl: URL.createObjectURL(file),
+    const imageFiles = files.filter((file) => {
+      if (!file.type || !file.type.startsWith('image/')) {
+        alert(`目前僅開放上傳照片，影片「${file.name}」請改由官方 LINE 傳送。`);
+        return false;
+      }
+      return true;
     });
-  });
 
-  if (rejectedVideos.length > 0) {
-    alert(
-      `目前系統僅開放上傳照片，以下檔案已略過（短片請改由官方 LINE 傳送）：\n${rejectedVideos.join('\n')}`
-    );
-  }
-
-  return accepted;
-};
-
-  const handleFileSelect = (e) => {
-  const files = Array.from(e.target.files || []);
-  const currentCount = Array.isArray(pendingFiles) ? pendingFiles.length : 0;
-  const remainingSlots = MAX_PHOTOS_PER_LOG - currentCount;
-
-  if (remainingSlots <= 0) {
-    alert(`每個時刻最多只能上傳 ${MAX_PHOTOS_PER_LOG} 張照片喔！`);
-    e.target.value = '';
-    return;
-  }
-
-  // 1. 擋掉影片與非圖片檔案
-  const imageFiles = files.filter((file) => {
-    if (!file.type || !file.type.startsWith('image/')) {
-      alert(`目前僅開放上傳照片，影片「${file.name}」請改由官方 LINE 傳送。`);
-      return false;
+    if (imageFiles.length === 0) {
+      e.target.value = '';
+      return;
     }
-    return true;
-  });
 
-  if (imageFiles.length === 0) {
+    let filesToPrepare = imageFiles;
+    if (imageFiles.length > remainingSlots) {
+      alert(`每個時刻最多 ${MAX_PHOTOS_PER_LOG} 張照片，目前還可加入 ${remainingSlots} 張，將只保留前 ${remainingSlots} 張。`);
+      filesToPrepare = imageFiles.slice(0, remainingSlots);
+    }
+
+    const accepted = prepareSelectedFiles(filesToPrepare);
+    if (accepted.length > 0) {
+      setPendingFiles((prev) => [...prev, ...accepted].slice(0, MAX_PHOTOS_PER_LOG));
+    }
     e.target.value = '';
-    return;
-  }
-
-  // 2. 限制每個時刻總數不超過 5 張
-  let filesToPrepare = imageFiles;
-  if (imageFiles.length > remainingSlots) {
-    alert(`每個時刻最多 ${MAX_PHOTOS_PER_LOG} 張照片，目前還可加入 ${remainingSlots} 張，將只保留前 ${remainingSlots} 張。`);
-    filesToPrepare = imageFiles.slice(0, remainingSlots);
-  }
-
-  const accepted = prepareSelectedFiles(filesToPrepare);
-  if (accepted.length > 0) {
-    setPendingFiles((prev) => [...prev, ...accepted].slice(0, MAX_PHOTOS_PER_LOG));
-  }
-  e.target.value = '';
-};
+  };
 
   const removePendingFile = (idx) => {
     setPendingFiles((prev) => prev.filter((_, i) => i !== idx));
@@ -628,14 +625,14 @@ export default function App() {
       }
 
       if (isSupabaseConfigured && fileToUpload) {
-        const ext = fileToUpload.name.split('.').pop() || (item.type === 'image' ? 'jpg' : 'mp4');
+        const ext = fileToUpload.name.split('.').pop() || 'jpg';
         const filePath = `${dogId}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
         const { error: upErr } = await supabase.storage.from('pet-media').upload(filePath, fileToUpload);
         if (upErr) throw upErr;
         const { data: pubUrl } = supabase.storage.from('pet-media').getPublicUrl(filePath);
-        uploaded.push({ url: pubUrl.publicUrl, type: item.type });
+        uploaded.push({ url: pubUrl.publicUrl, type: 'image' });
       } else {
-        uploaded.push({ url: item.previewUrl, type: item.type });
+        uploaded.push({ url: item.previewUrl, type: 'image' });
       }
     }
     return uploaded;
@@ -669,7 +666,7 @@ export default function App() {
         periodTime = pObj.time;
       }
 
-      const uploadedMedia = await uploadMediaItems(currentDog.id, pendingFiles);
+      const uploadedMedia = await uploadMediaItems(currentDog.id, pendingFiles.slice(0, MAX_PHOTOS_PER_LOG));
 
       const newRecord = {
         dog_id: currentDog.id,
@@ -714,7 +711,7 @@ export default function App() {
       console.error(err);
       const msg = err.message || '';
       if (msg.includes('maximum allowed size')) {
-        showToast(`送出失敗：檔案超過雲端 ${MAX_VIDEO_SIZE_MB}MB 上限，請縮短影片後重試`);
+        showToast(`送出失敗：照片超過雲端 ${MAX_IMAGE_SIZE_MB}MB 上限，請重新選取`);
       } else {
         showToast('送出失敗：' + (msg || '請確認儲存桶權限'));
       }
@@ -723,7 +720,7 @@ export default function App() {
     }
   };
 
-  // 開啟修改已送出照護紀錄彈窗（含尿尿／大便次數與每次型態、照片／影片）
+  // 開啟修改已送出照護紀錄彈窗
   const openEditLogModal = (log) => {
     setEditingLog(log);
     setEditPendingFiles([]);
@@ -746,9 +743,38 @@ export default function App() {
 
   const handleEditFileSelect = (e) => {
     const files = Array.from(e.target.files || []);
-    const accepted = prepareSelectedFiles(files);
+    const existingCount = editForm?.media_files?.length || 0;
+    const currentCount = existingCount + editPendingFiles.length;
+    const remainingSlots = MAX_PHOTOS_PER_LOG - currentCount;
+
+    if (remainingSlots <= 0) {
+      alert(`每個時刻最多只能保留 ${MAX_PHOTOS_PER_LOG} 張照片喔！`);
+      e.target.value = '';
+      return;
+    }
+
+    const imageFiles = files.filter((file) => {
+      if (!file.type || !file.type.startsWith('image/')) {
+        alert(`目前僅開放上傳照片，影片「${file.name}」請改由官方 LINE 傳送。`);
+        return false;
+      }
+      return true;
+    });
+
+    if (imageFiles.length === 0) {
+      e.target.value = '';
+      return;
+    }
+
+    let filesToPrepare = imageFiles;
+    if (imageFiles.length > remainingSlots) {
+      alert(`每個時刻最多 ${MAX_PHOTOS_PER_LOG} 張照片，目前還可補傳 ${remainingSlots} 張，將只保留前 ${remainingSlots} 張。`);
+      filesToPrepare = imageFiles.slice(0, remainingSlots);
+    }
+
+    const accepted = prepareSelectedFiles(filesToPrepare);
     if (accepted.length > 0) {
-      setEditPendingFiles((prev) => [...prev, ...accepted]);
+      setEditPendingFiles((prev) => [...prev, ...accepted].slice(0, Math.max(0, MAX_PHOTOS_PER_LOG - existingCount)));
     }
     e.target.value = '';
   };
@@ -770,8 +796,10 @@ export default function App() {
     setSavingEdit(true);
 
     try {
-      const newlyUploaded = await uploadMediaItems(editingLog.dog_id, editPendingFiles);
-      const mergedMedia = [...(editForm.media_files || []), ...newlyUploaded];
+      const existingMedia = (editForm.media_files || []).slice(0, MAX_PHOTOS_PER_LOG);
+      const remainingSlots = Math.max(0, MAX_PHOTOS_PER_LOG - existingMedia.length);
+      const newlyUploaded = await uploadMediaItems(editingLog.dog_id, editPendingFiles.slice(0, remainingSlots));
+      const mergedMedia = [...existingMedia, ...newlyUploaded].slice(0, MAX_PHOTOS_PER_LOG);
 
       const updatedFields = {
         log_date: editForm.log_date || editingLog.log_date,
@@ -808,7 +836,7 @@ export default function App() {
     } catch (err) {
       const msg = err.message || '';
       if (msg.includes('maximum allowed size')) {
-        showToast(`修改失敗：檔案超過雲端 ${MAX_VIDEO_SIZE_MB}MB 上限，請縮短影片後重試`);
+        showToast(`修改失敗：照片超過雲端 ${MAX_IMAGE_SIZE_MB}MB 上限，請重新選取`);
       } else {
         showToast('修改失敗：' + (msg || '請稍後再試'));
       }
@@ -1650,20 +1678,24 @@ export default function App() {
               />
             </section>
 
-            {/* 7. 照片／影片多檔上傳 */}
+            {/* 7. 照片多檔上傳（限制僅照片、每時刻最多 5 張） */}
             <section className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm space-y-3">
-              <div className="text-sm font-extrabold text-[#4A3828]">7. 上傳照片／短片與照護小語</div>
+              <div className="text-sm font-extrabold text-[#4A3828]">7. 上傳照片與照護小語</div>
               <label className="flex flex-col items-center justify-center p-4 rounded-2xl border-2 border-dashed border-[#D8C8B4] bg-[#FAF7F2] hover:bg-[#F2ECE1] cursor-pointer transition text-center space-y-1">
                 <div className="flex items-center gap-2 text-[#7C5E44] font-bold text-xs">
                   <Camera className="w-4 h-4" />
-                  <Video className="w-4 h-4" />
-                  <span>點擊選擇多張照片或影片（支援相機拍攝與相簿多選）</span>
+                  <span>
+                    {pendingFiles.length >= MAX_PHOTOS_PER_LOG
+                      ? `已達上限（${MAX_PHOTOS_PER_LOG}/${MAX_PHOTOS_PER_LOG} 張）`
+                      : `點擊選擇照片（${pendingFiles.length}/${MAX_PHOTOS_PER_LOG} 張，支援相機與相簿多選）`}
+                  </span>
                 </div>
-                <span className="text-[10px] text-[#8C6D53]">照片將自動最佳化壓縮；單支影片上限 {MAX_VIDEO_SIZE_MB}MB</span>
+                <span className="text-[10px] text-[#8C6D53]">照片將自動壓縮（每時刻最多 {MAX_PHOTOS_PER_LOG} 張）；短片請改傳官方 LINE</span>
                 <input
                   type="file"
                   multiple
                   accept="image/*"
+                  disabled={pendingFiles.length >= MAX_PHOTOS_PER_LOG}
                   onChange={handleFileSelect}
                   className="hidden"
                 />
@@ -1708,11 +1740,11 @@ export default function App() {
                 disabled={submitting}
                 className="w-full py-3.5 rounded-2xl bg-[#7C5E44] text-white font-extrabold text-sm shadow-md hover:bg-[#654B35] transition disabled:opacity-50"
               >
-                {submitting ? '正在壓縮圖影並同步至雲端...' : `送出「${currentDog.name}」的照護紀錄`}
+                {submitting ? '正在壓縮照片並同步至雲端...' : `送出「${currentDog.name}」的照護紀錄`}
               </button>
             </section>
 
-            {/* 員工端已送出紀錄管理（預設顯示今天，點選日期可看其他天） */}
+            {/* 員工端已送出紀錄管理 */}
             {currentDogLogs.length > 0 && (
               <section className="space-y-3 pt-2">
                 <div className="text-xs font-extrabold text-[#8C6D53] px-1">
@@ -1735,7 +1767,7 @@ export default function App() {
           </form>
         )}
 
-        {/* 飼主日記預覽（預設顯示今天，點選日期才載入其他天，以省流量） */}
+        {/* 飼主日記預覽 */}
         {viewMode === 'owner_preview' && currentDog && (
           <div className="space-y-4">
             <div className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1816,7 +1848,7 @@ export default function App() {
         )}
       </main>
 
-      {/* 修改已送出照護紀錄彈窗（含尿尿／大便次數與每次型態、照片／影片增刪） */}
+      {/* 修改已送出照護紀錄彈窗 */}
       {editingLog && editForm && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <form onSubmit={handleSaveEditLog} className="bg-white w-full max-w-lg max-h-[88vh] overflow-y-auto rounded-3xl p-5 space-y-4 shadow-xl">
@@ -1937,11 +1969,10 @@ export default function App() {
               </div>
             </div>
 
-            {/* 排泄紀錄完整增刪改（尿尿次數／每次型態 & 大便次數／每次型態） */}
+            {/* 排泄紀錄完整增刪改 */}
             <div className="space-y-3">
               <div className="text-xs font-extrabold text-[#4A3828]">排泄紀錄（可新增、刪除或修改每次型態）</div>
 
-              {/* 尿尿修改區 */}
               <div className="p-3 rounded-2xl bg-[#EDF3EF]/60 border border-[#D3E2D8] space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-extrabold text-[#4E6E5A]">💦 尿尿次數：{editForm.pee_records.length} 次</span>
@@ -2000,7 +2031,6 @@ export default function App() {
                 ))}
               </div>
 
-              {/* 大便修改區 */}
               <div className="p-3 rounded-2xl bg-[#FAF7F2] border border-[#E3D7C6] space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-extrabold text-[#7C5E44]">💩 大便次數：{editForm.poop_records.length} 次</span>
@@ -2089,14 +2119,19 @@ export default function App() {
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-[#5C4938]">
-                  照片／影片管理（現有 {(editForm.media_files?.length || 0) + editPendingFiles.length} 筆）
+                  照片管理（現有 {(editForm.media_files?.length || 0) + editPendingFiles.length}/{MAX_PHOTOS_PER_LOG} 張）
                 </span>
-                <label className="text-xs px-3 py-1 rounded-full bg-[#EFE7DC] text-[#7C5E44] font-bold cursor-pointer hover:bg-[#E5D9C8] flex items-center gap-1">
-                  <Camera className="w-3.5 h-3.5" /> + 補傳照片/影片
+                <label className={`text-xs px-3 py-1 rounded-full bg-[#EFE7DC] text-[#7C5E44] font-bold flex items-center gap-1 ${
+                  (editForm.media_files?.length || 0) + editPendingFiles.length >= MAX_PHOTOS_PER_LOG
+                    ? 'opacity-50 pointer-events-none'
+                    : 'cursor-pointer hover:bg-[#E5D9C8]'
+                }`}>
+                  <Camera className="w-3.5 h-3.5" /> + 補傳照片
                   <input
                     type="file"
                     multiple
-                    accept="image/*,video/*"
+                    accept="image/*"
+                    disabled={(editForm.media_files?.length || 0) + editPendingFiles.length >= MAX_PHOTOS_PER_LOG}
                     onChange={handleEditFileSelect}
                     className="hidden"
                   />
@@ -2142,7 +2177,7 @@ export default function App() {
                 </div>
               ) : (
                 <div className="p-3 rounded-xl bg-[#FAF7F2] border border-dashed border-[#D8C8B4] text-center text-[11px] text-[#8C6D53]">
-                  此筆紀錄目前無照片或影片，可點擊右上角「+ 補傳照片/影片」新增（影片上限 {MAX_VIDEO_SIZE_MB}MB）
+                  此筆紀錄目前無照片，可點擊右上角「+ 補傳照片」新增（每時刻最多 {MAX_PHOTOS_PER_LOG} 張；短片請改傳官方 LINE）
                 </div>
               )}
             </div>
@@ -2281,7 +2316,7 @@ export default function App() {
   );
 }
 
-// 飼主時間軸元件（預設僅顯示「今天」省流量、支援日期切換與「從早到晚 asc」排序）
+// 飼主時間軸元件
 function OwnerTimelineView({
   dog,
   logs,
