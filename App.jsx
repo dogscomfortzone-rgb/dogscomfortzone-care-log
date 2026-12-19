@@ -548,30 +548,33 @@ export default function App() {
   }, [currentDogLogs]);
 
   const prepareSelectedFiles = (rawFiles) => {
-    const accepted = [];
-    const oversizedVideos = [];
+  const accepted = [];
+  const rejectedVideos = [];
 
-    rawFiles.forEach((file) => {
-      const isVideo = file.type.startsWith('video');
-      if (isVideo && file.size > MAX_VIDEO_SIZE_BYTES) {
-        const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
-        oversizedVideos.push(`${file.name}（${sizeMb} MB）`);
-        return;
-      }
-      accepted.push({
-        file,
-        previewUrl: URL.createObjectURL(file),
-        type: isVideo ? 'video' : 'image',
-      });
-    });
+  rawFiles.forEach((file) => {
+    const isVideo = file.type?.startsWith('video/') || file.type?.startsWith('video');
+    const isImage = file.type?.startsWith('image/');
 
-    if (oversizedVideos.length > 0) {
-      window.alert(
-        `以下影片超過 ${MAX_VIDEO_SIZE_MB}MB 上限，無法上傳：\n${oversizedVideos.join('\n')}\n\n💡 建議做法：\n1. 改錄 5～10 秒以內的短片\n2. 在 iPhone「檔案 / 捷徑」中選擇「編碼媒體」轉成 1080p 或 720p 後再上傳`
-      );
+    if (isVideo || !isImage) {
+      rejectedVideos.push(file.name);
+      return;
     }
-    return accepted;
-  };
+
+    accepted.push({
+      file,
+      type: 'image',
+      previewUrl: URL.createObjectURL(file),
+    });
+  });
+
+  if (rejectedVideos.length > 0) {
+    alert(
+      `目前系統僅開放上傳照片，以下檔案已略過（短片請改由官方 LINE 傳送）：\n${rejectedVideos.join('\n')}`
+    );
+  }
+
+  return accepted;
+};
 
   const handleFileSelect = (e) => {
   const files = Array.from(e.target.files || []);
