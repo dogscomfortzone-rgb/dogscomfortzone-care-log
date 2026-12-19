@@ -1630,7 +1630,7 @@ export default function App() {
                 <input
                   type="file"
                   multiple
-                  accept="image/*,video/*"
+                  accept="image/*"
                   onChange={handleFileSelect}
                   className="hidden"
                 />
