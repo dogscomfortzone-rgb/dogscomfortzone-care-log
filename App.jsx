@@ -95,6 +95,16 @@ const DEFAULT_DAYCARE_ASSESSMENTS = [
   '淺眠易醒',
   '低壓警戒',
 ];
+const DEFAULT_WALK_ASSESSMENTS = [
+  '穩定隨行',
+  '好奇嗅聞放鬆',
+  '略為緊張拉扯',
+  '對人/車警戒',
+  '遇狗可保持距離',
+  '需減壓慢走',
+];
+const DEFAULT_SNACK_STATUSES = ['有吃零食', '未吃零食', '主動討吃', '需安撫才吃'];
+const DEFAULT_REST_STATUSES = ['安穩熟睡', '定點趴休', '淺眠易醒', '稍微焦慮走動', '尚未休息'];
 const DAYCARE_HOUR_PRESETS = [2, 4, 6, 8];
 
 const PEE_TYPES = ['正常淡黃', '顏色偏深', '少量多次', '標記做記號'];
@@ -351,6 +361,9 @@ export default function App() {
   const [drinkStatuses, setDrinkStatuses] = useState(DEFAULT_DRINK_STATUSES);
   const [specialCares, setSpecialCares] = useState(DEFAULT_SPECIAL_CARES);
   const [daycareAssessmentOptions, setDaycareAssessmentOptions] = useState(DEFAULT_DAYCARE_ASSESSMENTS);
+  const [walkAssessmentOptions, setWalkAssessmentOptions] = useState(DEFAULT_WALK_ASSESSMENTS);
+  const [snackStatusOptions, setSnackStatusOptions] = useState(DEFAULT_SNACK_STATUSES);
+  const [restStatusOptions, setRestStatusOptions] = useState(DEFAULT_REST_STATUSES);
 
   const initialRange = getCurrentTimeRange();
   const [selectedPeriodId, setSelectedPeriodId] = useState('p1');
@@ -369,10 +382,13 @@ export default function App() {
   const [eatGrams, setEatGrams] = useState('');
   const [drinkStatus, setDrinkStatus] = useState('');
   const [drinkMl, setDrinkMl] = useState('');
+  const [snackStatus, setSnackStatus] = useState('');
+  const [restStatus, setRestStatus] = useState('');
   const [peeRecords, setPeeRecords] = useState([]);
   const [poopRecords, setPoopRecords] = useState([]);
   const [selectedSpecials, setSelectedSpecials] = useState([]);
   const [daycareAssessments, setDaycareAssessments] = useState([]);
+  const [walkAssessments, setWalkAssessments] = useState([]);
   const [suggestedNextHours, setSuggestedNextHours] = useState('');
   const [note, setNote] = useState('');
   const [pendingFiles, setPendingFiles] = useState([]);
@@ -385,6 +401,8 @@ export default function App() {
   const [savingEdit, setSavingEdit] = useState(false);
 
   const [dogModalOpen, setDogModalOpen] = useState(false);
+  const [dogModalTab, setDogModalTab] = useState('new'); // 'new' | 'existing'
+  const [existingSearch, setExistingSearch] = useState('');
   const [editingDog, setEditingDog] = useState(null);
   const [dogForm, setDogForm] = useState({
     name: '',
@@ -394,6 +412,10 @@ export default function App() {
     owner_phone_last4: '',
     care_notes: '',
     service_type: 'boarding',
+    last_daycare_assessment: [],
+    last_walk_assessment: [],
+    last_suggested_hours: null,
+    last_daycare_date: '',
   });
 
   const [lightbox, setLightbox] = useState({ open: false, items: [], index: 0 });
@@ -495,6 +517,15 @@ export default function App() {
           if (row.id === 'daycare_assessments' && Array.isArray(row.option_value) && row.option_value.length > 0) {
             setDaycareAssessmentOptions(row.option_value);
           }
+          if (row.id === 'walk_assessments' && Array.isArray(row.option_value) && row.option_value.length > 0) {
+            setWalkAssessmentOptions(row.option_value);
+          }
+          if (row.id === 'snack_statuses' && Array.isArray(row.option_value) && row.option_value.length > 0) {
+            setSnackStatusOptions(row.option_value);
+          }
+          if (row.id === 'rest_statuses' && Array.isArray(row.option_value) && row.option_value.length > 0) {
+            setRestStatusOptions(row.option_value);
+          }
         });
       }
     } catch (err) {
@@ -572,39 +603,71 @@ export default function App() {
 
   const activeDogs = useMemo(() => dogs.filter((d) => d.status === 'active'), [dogs]);
   const archivedDogs = useMemo(() => dogs.filter((d) => d.status === 'archived'), [dogs]);
+
+  // 依「毛孩名字 + 飼主末四碼」整理不重複的歷史毛孩清單，方便在「新增毛孩」直接選取
+  const uniquePreviousDogs = useMemo(() => {
+    const map = new Map();
+    const sorted = [...dogs].sort((a, b) =>
+      String(b.created_at || b.check_in_date || '').localeCompare(String(a.created_at || a.check_in_date || ''))
+    );
+    sorted.forEach((d) => {
+      const key = `${(d.name || '').trim()}_${(d.owner_phone_last4 || '').trim()}`;
+      if (!map.has(key)) {
+        map.set(key, d);
+      }
+    });
+    return Array.from(map.values());
+  }, [dogs]);
+
+  const filteredPreviousDogs = useMemo(() => {
+    const q = existingSearch.trim().toLowerCase();
+    if (!q) return uniquePreviousDogs;
+    return uniquePreviousDogs.filter(
+      (d) =>
+        (d.name || '').toLowerCase().includes(q) ||
+        (d.owner_name || '').toLowerCase().includes(q) ||
+        (d.owner_phone_last4 || '').includes(q)
+    );
+  }, [uniquePreviousDogs, existingSearch]);
+
   const currentDog = useMemo(
     () => dogs.find((d) => d.id === (publicDogId || selectedDogId)) || activeDogs[0] || dogs[0],
     [dogs, selectedDogId, publicDogId, activeDogs]
   );
 
+  // 僅抓「此次住宿/安親（同一個 dog_id）」的紀錄，不混入過去住宿的照片，最省流量
   const currentDogLogs = useMemo(
     () => (currentDog ? logs.filter((l) => l.dog_id === currentDog.id) : []),
     [logs, currentDog]
   );
 
-  // 自動抓取該隻狗狗最近一次安親評估紀錄（供預約或報到時參考）
+  // 上次安親評估摘要（純文字，不佔照片流量）
   const lastDaycareSummary = useMemo(() => {
     if (!currentDog) return null;
     const fromLog = currentDogLogs.find(
       (l) =>
         (Array.isArray(l.daycare_assessment) && l.daycare_assessment.length > 0) ||
+        (Array.isArray(l.walk_assessment) && l.walk_assessment.length > 0) ||
         l.suggested_next_hours
     );
     if (fromLog) {
       return {
         date: fromLog.log_date || fromLog.created_at?.slice(0, 10),
         assessments: Array.isArray(fromLog.daycare_assessment) ? fromLog.daycare_assessment : [],
+        walks: Array.isArray(fromLog.walk_assessment) ? fromLog.walk_assessment : [],
         hours: fromLog.suggested_next_hours,
         note: fromLog.note || '',
       };
     }
     if (
       (Array.isArray(currentDog.last_daycare_assessment) && currentDog.last_daycare_assessment.length > 0) ||
+      (Array.isArray(currentDog.last_walk_assessment) && currentDog.last_walk_assessment.length > 0) ||
       currentDog.last_suggested_hours
     ) {
       return {
         date: currentDog.last_daycare_date || '',
         assessments: currentDog.last_daycare_assessment || [],
+        walks: currentDog.last_walk_assessment || [],
         hours: currentDog.last_suggested_hours,
         note: '',
       };
@@ -761,10 +824,13 @@ export default function App() {
         eat_grams: Number(eatGrams) || 0,
         drink_status: drinkStatus,
         drink_ml: Number(drinkMl) || 0,
+        snack_status: snackStatus,
+        rest_status: restStatus,
         pee_records: peeRecords,
         poop_records: poopRecords,
         special_care: selectedSpecials,
         daycare_assessment: serviceType === 'daycare' ? daycareAssessments : [],
+        walk_assessment: serviceType === 'daycare' ? walkAssessments : [],
         suggested_next_hours: serviceType === 'daycare' ? parsedHours : null,
         note: note.trim(),
         media_files: uploadedMedia,
@@ -775,9 +841,13 @@ export default function App() {
         if (error) throw error;
         setLogs((prev) => [data, ...prev]);
 
-        if (serviceType === 'daycare' && (daycareAssessments.length > 0 || parsedHours !== null)) {
+        if (
+          serviceType === 'daycare' &&
+          (daycareAssessments.length > 0 || walkAssessments.length > 0 || parsedHours !== null)
+        ) {
           const dogUpdate = {
             last_daycare_assessment: daycareAssessments,
+            last_walk_assessment: walkAssessments,
             last_suggested_hours: parsedHours,
             last_daycare_date: getLocalTodayStr(),
           };
@@ -786,13 +856,17 @@ export default function App() {
         }
       } else {
         setLogs((prev) => [{ ...newRecord, id: `log-${Date.now()}`, created_at: new Date().toISOString() }, ...prev]);
-        if (serviceType === 'daycare' && (daycareAssessments.length > 0 || parsedHours !== null)) {
+        if (
+          serviceType === 'daycare' &&
+          (daycareAssessments.length > 0 || walkAssessments.length > 0 || parsedHours !== null)
+        ) {
           setDogs((prev) =>
             prev.map((d) =>
               d.id === currentDog.id
                 ? {
                     ...d,
                     last_daycare_assessment: daycareAssessments,
+                    last_walk_assessment: walkAssessments,
                     last_suggested_hours: parsedHours,
                     last_daycare_date: getLocalTodayStr(),
                   }
@@ -806,10 +880,13 @@ export default function App() {
       setEatGrams('');
       setDrinkStatus('');
       setDrinkMl('');
+      setSnackStatus('');
+      setRestStatus('');
       setPeeRecords([]);
       setPoopRecords([]);
       setSelectedSpecials([]);
       setDaycareAssessments([]);
+      setWalkAssessments([]);
       setSuggestedNextHours('');
       setNote('');
       setPendingFiles([]);
@@ -847,10 +924,13 @@ export default function App() {
       eat_grams: log.eat_grams ? String(log.eat_grams) : '',
       drink_status: log.drink_status || '',
       drink_ml: log.drink_ml ? String(log.drink_ml) : '',
+      snack_status: log.snack_status || '',
+      rest_status: log.rest_status || '',
       pee_records: Array.isArray(log.pee_records) ? [...log.pee_records] : [],
       poop_records: Array.isArray(log.poop_records) ? [...log.poop_records] : [],
       special_care: Array.isArray(log.special_care) ? [...log.special_care] : [],
       daycare_assessment: Array.isArray(log.daycare_assessment) ? [...log.daycare_assessment] : [],
+      walk_assessment: Array.isArray(log.walk_assessment) ? [...log.walk_assessment] : [],
       suggested_next_hours: log.suggested_next_hours ? String(log.suggested_next_hours) : '',
       note: log.note || '',
       media_files: Array.isArray(log.media_files) ? [...log.media_files] : [],
@@ -928,10 +1008,13 @@ export default function App() {
         eat_grams: Number(editForm.eat_grams) || 0,
         drink_status: editForm.drink_status,
         drink_ml: Number(editForm.drink_ml) || 0,
+        snack_status: editForm.snack_status || '',
+        rest_status: editForm.rest_status || '',
         pee_records: editForm.pee_records,
         poop_records: editForm.poop_records,
         special_care: editForm.special_care,
         daycare_assessment: editForm.daycare_assessment || [],
+        walk_assessment: editForm.walk_assessment || [],
         suggested_next_hours: parsedHours,
         note: editForm.note.trim(),
         media_files: mergedMedia,
@@ -981,6 +1064,8 @@ export default function App() {
 
   const openNewDogModal = () => {
     setEditingDog(null);
+    setDogModalTab('new');
+    setExistingSearch('');
     setDogForm({
       name: '',
       breed: '',
@@ -989,12 +1074,36 @@ export default function App() {
       owner_phone_last4: '',
       care_notes: '',
       service_type: 'boarding',
+      last_daycare_assessment: [],
+      last_walk_assessment: [],
+      last_suggested_hours: null,
+      last_daycare_date: '',
     });
     setDogModalOpen(true);
   };
 
+  // 點選既有毛孩後，自動帶入基本資料與上次安親評估（純文字），存檔會建立全新一筆入住/安親
+  const handleSelectExistingDog = (dog) => {
+    setDogForm({
+      name: dog.name || '',
+      breed: dog.breed || '',
+      room: dog.room || '',
+      owner_name: dog.owner_name || '',
+      owner_phone_last4: dog.owner_phone_last4 || '',
+      care_notes: dog.care_notes || '',
+      service_type: dog.service_type || 'boarding',
+      last_daycare_assessment: dog.last_daycare_assessment || [],
+      last_walk_assessment: dog.last_walk_assessment || [],
+      last_suggested_hours: dog.last_suggested_hours ?? null,
+      last_daycare_date: dog.last_daycare_date || '',
+    });
+    setDogModalTab('new');
+    showToast(`已帶入「${dog.name}」資料，確認安親/住宿與房號後儲存即可！`);
+  };
+
   const openEditDogModal = (dog) => {
     setEditingDog(dog);
+    setDogModalTab('new');
     setDogForm({
       name: dog.name,
       breed: dog.breed,
@@ -1003,6 +1112,10 @@ export default function App() {
       owner_phone_last4: dog.owner_phone_last4,
       care_notes: dog.care_notes || '',
       service_type: dog.service_type || 'boarding',
+      last_daycare_assessment: dog.last_daycare_assessment || [],
+      last_walk_assessment: dog.last_walk_assessment || [],
+      last_suggested_hours: dog.last_suggested_hours ?? null,
+      last_daycare_date: dog.last_daycare_date || '',
     });
     setDogModalOpen(true);
   };
@@ -1015,21 +1128,45 @@ export default function App() {
 
     try {
       if (editingDog) {
+        const updatePayload = {
+          name: dogForm.name.trim(),
+          breed: dogForm.breed.trim(),
+          room: dogForm.room.trim(),
+          owner_name: dogForm.owner_name.trim(),
+          owner_phone_last4: dogForm.owner_phone_last4.trim(),
+          care_notes: dogForm.care_notes.trim(),
+          service_type: dogForm.service_type || 'boarding',
+        };
         if (isSupabaseConfigured) {
           const { data, error } = await supabase
             .from('dogs')
-            .update(dogForm)
+            .update(updatePayload)
             .eq('id', editingDog.id)
             .select()
             .single();
           if (error) throw error;
           setDogs((prev) => prev.map((d) => (d.id === editingDog.id ? data : d)));
         } else {
-          setDogs((prev) => prev.map((d) => (d.id === editingDog.id ? { ...d, ...dogForm } : d)));
+          setDogs((prev) => prev.map((d) => (d.id === editingDog.id ? { ...d, ...updatePayload } : d)));
         }
         showToast('毛孩資料已更新');
       } else {
-        const payload = { ...dogForm, status: 'active', check_in_date: getLocalTodayStr() };
+        // 一律建立全新一筆 dogs 入住紀錄（新 id），確保本次連結只會顯示此次住宿/安親資料，最省流量
+        const payload = {
+          name: dogForm.name.trim(),
+          breed: dogForm.breed.trim(),
+          room: dogForm.room.trim(),
+          owner_name: dogForm.owner_name.trim(),
+          owner_phone_last4: dogForm.owner_phone_last4.trim(),
+          care_notes: dogForm.care_notes.trim(),
+          service_type: dogForm.service_type || 'boarding',
+          last_daycare_assessment: dogForm.last_daycare_assessment || [],
+          last_walk_assessment: dogForm.last_walk_assessment || [],
+          last_suggested_hours: dogForm.last_suggested_hours ?? null,
+          last_daycare_date: dogForm.last_daycare_date || '',
+          status: 'active',
+          check_in_date: getLocalTodayStr(),
+        };
         if (isSupabaseConfigured) {
           const { data, error } = await supabase.from('dogs').insert(payload).select().single();
           if (error) throw error;
@@ -1040,7 +1177,7 @@ export default function App() {
           setDogs((prev) => [...prev, created]);
           setSelectedDogId(created.id);
         }
-        showToast(`已新增${dogForm.service_type === 'daycare' ? '安親' : '住宿'}毛孩「${dogForm.name}」`);
+        showToast(`已建立「${dogForm.name}」本次${dogForm.service_type === 'daycare' ? '安親' : '住宿'}資料！`);
       }
       setDogModalOpen(false);
     } catch (err) {
@@ -1048,33 +1185,9 @@ export default function App() {
     }
   };
 
-  // 回訪毛孩：不用重建資料，直接從歷史封存庫一鍵叫回
-  const handleReopenDog = async (dog, targetServiceType) => {
-    const today = getLocalTodayStr();
-    const label = targetServiceType === 'daycare' ? '安親' : '住宿';
-    try {
-      const updatePayload = {
-        status: 'active',
-        service_type: targetServiceType,
-        check_in_date: today,
-        check_out_date: null,
-      };
-      if (isSupabaseConfigured) {
-        const { error } = await supabase.from('dogs').update(updatePayload).eq('id', dog.id);
-        if (error) throw error;
-      }
-      setDogs((prev) => prev.map((d) => (d.id === dog.id ? { ...d, ...updatePayload } : d)));
-      setSelectedDogId(dog.id);
-      setViewMode('staff');
-      showToast(`已帶入「${dog.name}」的既有檔案，開始本次${label}！`);
-    } catch (err) {
-      showToast('帶入失敗：' + err.message);
-    }
-  };
-
   const handleArchiveDog = async (dog) => {
     const label = dog.service_type === 'daycare' ? '離館結束安親' : '辦理退房';
-    if (!window.confirm(`確定要為「${dog.name}」${label}並保留紀錄嗎？（下次來訪可直接一鍵帶入檔案）`)) return;
+    if (!window.confirm(`確定要為「${dog.name}」${label}並封存此次紀錄嗎？（下次可從「新增毛孩 → 選擇既有毛孩」快速帶入）`)) return;
     const today = getLocalTodayStr();
     try {
       if (isSupabaseConfigured) {
@@ -1087,7 +1200,7 @@ export default function App() {
       setDogs((prev) => prev.map((d) => (d.id === dog.id ? { ...d, status: 'archived', check_out_date: today } : d)));
       const nextActive = activeDogs.find((d) => d.id !== dog.id);
       if (nextActive) setSelectedDogId(nextActive.id);
-      showToast(`「${dog.name}」已移入毛孩檔案庫（歷史封存），下次可一鍵帶入！`);
+      showToast(`「${dog.name}」已移入歷史封存存證庫！`);
     } catch (err) {
       showToast('退房封存失敗：' + err.message);
     }
@@ -1125,11 +1238,16 @@ export default function App() {
       lines.push(`    活動狀態：${(l.activity_tags || []).join('、') || '-'}`);
       lines.push(`    吃飯狀況：${l.eat_status || '未填寫'}${l.eat_grams > 0 ? `（${l.eat_grams} g）` : '（依分裝回報）'}`);
       lines.push(`    喝水狀況：${l.drink_status || '未填寫'}${l.drink_ml > 0 ? `（${l.drink_ml} ml）` : '（依狀態回報）'}`);
+      if (l.snack_status) lines.push(`    零食狀況：${l.snack_status}`);
+      if (l.rest_status) lines.push(`    休息狀況：${l.rest_status}`);
       lines.push(`    尿尿紀錄：${peeStr}`);
       lines.push(`    大便紀錄：${poopStr}`);
       lines.push(`    特殊照護：${(l.special_care || []).join('、') || '無'}`);
       if (l.daycare_assessment?.length > 0 || l.suggested_next_hours) {
         lines.push(`    安親評估：${(l.daycare_assessment || []).join('、') || '無'} | 下次建議時數：${l.suggested_next_hours ? `${l.suggested_next_hours} 小時` : '未填寫'}`);
+      }
+      if (l.walk_assessment?.length > 0) {
+        lines.push(`    散步評估：${l.walk_assessment.join('、')}`);
       }
       lines.push(`    照護員備註：${l.note || '無'}`);
       lines.push(`    附件照片數量：${(l.media_files || []).length} 筆`);
@@ -1351,7 +1469,7 @@ export default function App() {
                 viewMode === 'archive' ? 'bg-white text-[#4A3828] shadow-sm' : 'text-[#8C6D53]'
               }`}
             >
-              <span>檔案庫/封存</span>
+              <span>歷史封存</span>
               <span className="px-1.5 py-0.2 rounded-full bg-[#E3D7C6] text-[10px]">{archivedDogs.length}</span>
             </button>
           </div>
@@ -1448,7 +1566,7 @@ export default function App() {
 
                 {lastDaycareSummary && (
                   <div className="p-2.5 rounded-xl bg-[#EDF3EF]/80 border border-[#C3D6C9] text-xs space-y-1">
-                    <div className="font-extrabold text-[#4E6E5A] flex items-center justify-between">
+                    <div className="font-extrabold text-[#4E6E5A] flex items-center justify-between flex-wrap gap-1">
                       <span>📌 上次安親評估摘要{lastDaycareSummary.date ? `（${lastDaycareSummary.date}）` : ''}</span>
                       {lastDaycareSummary.hours ? (
                         <span className="px-2 py-0.5 rounded-full bg-[#6B8E78] text-white text-[10px]">
@@ -1458,7 +1576,12 @@ export default function App() {
                     </div>
                     {lastDaycareSummary.assessments.length > 0 && (
                       <div className="text-[#4E6E5A]">
-                        狀態：{lastDaycareSummary.assessments.join('、')}
+                        安親狀態：{lastDaycareSummary.assessments.join('、')}
+                      </div>
+                    )}
+                    {lastDaycareSummary.walks?.length > 0 && (
+                      <div className="text-[#4E6E5A]">
+                        散步狀態：{lastDaycareSummary.walks.join('、')}
                       </div>
                     )}
                     {lastDaycareSummary.note && (
@@ -1867,10 +1990,34 @@ export default function App() {
               </div>
             </section>
 
-            {/* 6. 特殊照護選單 */}
-            <section className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm">
+            {/* 6. 零食、休息狀況與特殊照護 */}
+            <section className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm space-y-4">
               <EditableOptionManager
-                title="6. 特殊照護項目（可複選）"
+                title="6. 零食狀況（單選）"
+                options={snackStatusOptions}
+                selected={snackStatus}
+                allowDeselectSingle
+                accentClass="bg-[#C98A82] text-white"
+                onToggle={(val) => setSnackStatus(val)}
+                onUpdateOptions={(updated) => {
+                  setSnackStatusOptions(updated);
+                  syncCustomOption('snack_statuses', updated);
+                }}
+              />
+              <EditableOptionManager
+                title="7. 休息狀況（單選）"
+                options={restStatusOptions}
+                selected={restStatus}
+                allowDeselectSingle
+                accentClass="bg-[#6B8E78] text-white"
+                onToggle={(val) => setRestStatus(val)}
+                onUpdateOptions={(updated) => {
+                  setRestStatusOptions(updated);
+                  syncCustomOption('rest_statuses', updated);
+                }}
+              />
+              <EditableOptionManager
+                title="8. 特殊照護項目（可複選）"
                 options={specialCares}
                 selected={selectedSpecials}
                 accentClass="bg-[#C98A82] text-white"
@@ -1890,9 +2037,9 @@ export default function App() {
               />
             </section>
 
-            {/* 安親專屬：安親狀態評估與下次建議安親時數 */}
+            {/* 安親專屬：安親狀態評估、散步評估與下次建議安親時數 */}
             {currentDog.service_type === 'daycare' && (
-              <section className="bg-white rounded-3xl p-4 border border-[#C3D6C9] shadow-sm space-y-3">
+              <section className="bg-white rounded-3xl p-4 border border-[#C3D6C9] shadow-sm space-y-4">
                 <EditableOptionManager
                   title="安親狀態評估（下次預約將自動帶出參考）"
                   options={daycareAssessmentOptions}
@@ -1910,6 +2057,25 @@ export default function App() {
                   onUpdateOptions={(updated) => {
                     setDaycareAssessmentOptions(updated);
                     syncCustomOption('daycare_assessments', updated);
+                  }}
+                />
+                <EditableOptionManager
+                  title="散步評估（可複選）"
+                  options={walkAssessmentOptions}
+                  selected={walkAssessments}
+                  accentClass="bg-[#7C5E44] text-white"
+                  onToggle={(item, renamed) => {
+                    if (renamed) {
+                      setWalkAssessments((prev) => prev.map((x) => (x === item ? renamed : x)));
+                    } else {
+                      setWalkAssessments((prev) =>
+                        prev.includes(item) ? prev.filter((x) => x !== item) : [...prev, item]
+                      );
+                    }
+                  }}
+                  onUpdateOptions={(updated) => {
+                    setWalkAssessmentOptions(updated);
+                    syncCustomOption('walk_assessments', updated);
                   }}
                 />
                 <div className="p-3 rounded-2xl bg-[#EDF3EF]/70 border border-[#D3E2D8] space-y-2">
@@ -1946,9 +2112,9 @@ export default function App() {
               </section>
             )}
 
-            {/* 7. 照片多檔上傳（限制僅照片、每時刻最多 5 張） */}
+            {/* 9. 照片多檔上傳（限制僅照片、每時刻最多 5 張） */}
             <section className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm space-y-3">
-              <div className="text-sm font-extrabold text-[#4A3828]">7. 上傳照片與照護小語</div>
+              <div className="text-sm font-extrabold text-[#4A3828]">9. 上傳照片與照護小語</div>
               <label className="flex flex-col items-center justify-center p-4 rounded-2xl border-2 border-dashed border-[#D8C8B4] bg-[#FAF7F2] hover:bg-[#F2ECE1] cursor-pointer transition text-center space-y-1">
                 <div className="flex items-center gap-2 text-[#7C5E44] font-bold text-xs">
                   <Camera className="w-4 h-4" />
@@ -2012,7 +2178,7 @@ export default function App() {
             {currentDogLogs.length > 0 && (
               <section className="space-y-3 pt-2">
                 <div className="text-xs font-extrabold text-[#8C6D53] px-1">
-                  已送出紀錄管理（預設顯示今天，可切換日期查看其他天並修改）
+                  本次紀錄管理（僅含此次在館資料，預設顯示今天）
                 </div>
                 <OwnerTimelineView
                   dog={currentDog}
@@ -2037,7 +2203,7 @@ export default function App() {
             <div className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <div className="text-xs font-extrabold text-[#4A3828]">分享給「{currentDog.owner_name}」的專屬連結</div>
-                <div className="text-[11px] text-[#8C6D53]">預設顯示今天紀錄以節省流量；點選日期可切換其他天（從早到晚）</div>
+                <div className="text-[11px] text-[#8C6D53]">此連結僅顯示本次入住/安親資料，不會重複載入舊照片，最省流量</div>
               </div>
               <button
                 type="button"
@@ -2059,74 +2225,55 @@ export default function App() {
           </div>
         )}
 
-        {/* 毛孩檔案庫 / 歷史封存（可一鍵再次安親或住宿） */}
+        {/* 歷史封存庫（只供存證調閱與匯出，回訪請改由「新增毛孩 → 選擇既有毛孩」建立新紀錄） */}
         {viewMode === 'archive' && (
           <section className="space-y-3">
             <div className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm">
               <h2 className="text-sm font-extrabold text-[#4A3828] flex items-center gap-1.5">
-                <Archive className="w-4 h-4 text-[#7C5E44]" /> 毛孩檔案庫 / 歷史封存
+                <Archive className="w-4 h-4 text-[#7C5E44]" /> 已離館歷史封存存證庫
               </h2>
               <p className="text-xs text-[#8C6D53] mt-1">
-                曾經建立過資料的狗狗皆永久保留，下次再來可直接點「再次安親」或「再次住宿」一鍵帶入，不用重填資料。
+                所有過去安親/住宿的紀錄皆完整留底供查閱匯出；若狗狗再次來訪，請回首頁點「新增毛孩 → 選擇既有毛孩」即可帶入基本資料並獨立建檔。
               </p>
             </div>
 
             {archivedDogs.length === 0 ? (
               <div className="bg-white rounded-3xl p-8 border border-[#E8DFD3] text-center text-xs text-[#8C6D53]">
-                目前尚無已離館封存的毛孩檔案
+                目前尚無已離館封存的紀錄
               </div>
             ) : (
               archivedDogs.map((dog) => {
                 const count = logs.filter((l) => l.dog_id === dog.id).length;
                 return (
-                  <div key={dog.id} className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm space-y-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <div className="text-sm font-extrabold text-[#4A3828]">
-                          {dog.name} <span className="text-xs font-normal text-[#8C6D53]">（{dog.breed} · {dog.room}）</span>
-                        </div>
-                        <div className="text-[11px] text-[#8C6D53] mt-0.5">
-                          飼主：{dog.owner_name} ｜ 上次離館：{dog.check_out_date || '-'} ｜ 共 {count} 筆紀錄
-                        </div>
-                        {(dog.last_daycare_assessment?.length > 0 || dog.last_suggested_hours) && (
-                          <div className="text-[11px] text-[#4E6E5A] font-bold mt-1">
-                            上次安親：{dog.last_daycare_assessment?.join('、') || '已記錄'}
-                            {dog.last_suggested_hours ? `（建議下次 ${dog.last_suggested_hours} 小時）` : ''}
-                          </div>
-                        )}
+                  <div key={dog.id} className="bg-white rounded-3xl p-4 border border-[#E8DFD3] shadow-sm flex items-start justify-between gap-3">
+                    <div>
+                      <div className="text-sm font-extrabold text-[#4A3828]">
+                        {dog.name} <span className="text-xs font-normal text-[#8C6D53]">（{dog.breed} · {dog.room}）</span>
                       </div>
-                      <div className="flex gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setArchiveDetailDog(dog)}
-                          className="px-2.5 py-1.5 rounded-xl bg-[#FAF7F2] border border-[#D8C8B4] text-xs font-bold text-[#7C5E44]"
-                        >
-                          檢視
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleExportReport(dog)}
-                          className="px-2.5 py-1.5 rounded-xl bg-[#EFE7DC] text-[#7C5E44] text-xs font-bold flex items-center gap-1"
-                        >
-                          <Download className="w-3.5 h-3.5" /> 匯出
-                        </button>
+                      <div className="text-[11px] text-[#8C6D53] mt-0.5">
+                        {dog.service_type === 'daycare' ? '安親' : '住宿'} ｜ {dog.check_in_date} ～ {dog.check_out_date || '-'} ｜ 共 {count} 筆紀錄
                       </div>
+                      {(dog.last_daycare_assessment?.length > 0 || dog.last_suggested_hours) && (
+                        <div className="text-[11px] text-[#4E6E5A] font-bold mt-1">
+                          安親評估：{dog.last_daycare_assessment?.join('、') || '已記錄'}
+                          {dog.last_suggested_hours ? `（建議下次 ${dog.last_suggested_hours} 小時）` : ''}
+                        </div>
+                      )}
                     </div>
-
-                    <div className="flex gap-2 pt-1 border-t border-[#F2ECE1]">
+                    <div className="flex gap-1.5 shrink-0">
                       <button
                         type="button"
-                        onClick={() => handleReopenDog(dog, 'daycare')}
-                        className="flex-1 py-2 rounded-xl bg-[#EDF3EF] text-[#4E6E5A] text-xs font-extrabold hover:bg-[#DCE8E0]"
+                        onClick={() => setArchiveDetailDog(dog)}
+                        className="px-2.5 py-1.5 rounded-xl bg-[#FAF7F2] border border-[#D8C8B4] text-xs font-bold text-[#7C5E44]"
                       >
-                        + 再次安親（免重建）
+                        檢視
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleReopenDog(dog, 'boarding')}
-                        className="flex-1 py-2 rounded-xl bg-[#7C5E44] text-white text-xs font-extrabold hover:bg-[#654B35]"
+                        onClick={() => handleExportReport(dog)}
+                        className="px-2.5 py-1.5 rounded-xl bg-[#7C5E44] text-white text-xs font-bold flex items-center gap-1"
                       >
-                        + 再次住宿（免重建）
+                        <Download className="w-3.5 h-3.5" /> 匯出
                       </button>
                     </div>
                   </div>
@@ -2266,6 +2413,32 @@ export default function App() {
                 <span className="text-xs text-[#8C6D53]">ml</span>
               </div>
             </div>
+
+            <EditableOptionManager
+              title="零食狀況"
+              options={snackStatusOptions}
+              selected={editForm.snack_status}
+              allowDeselectSingle
+              accentClass="bg-[#C98A82] text-white"
+              onToggle={(val) => setEditForm((prev) => ({ ...prev, snack_status: val }))}
+              onUpdateOptions={(updated) => {
+                setSnackStatusOptions(updated);
+                syncCustomOption('snack_statuses', updated);
+              }}
+            />
+
+            <EditableOptionManager
+              title="休息狀況"
+              options={restStatusOptions}
+              selected={editForm.rest_status}
+              allowDeselectSingle
+              accentClass="bg-[#6B8E78] text-white"
+              onToggle={(val) => setEditForm((prev) => ({ ...prev, rest_status: val }))}
+              onUpdateOptions={(updated) => {
+                setRestStatusOptions(updated);
+                syncCustomOption('rest_statuses', updated);
+              }}
+            />
 
             {/* 排泄紀錄完整增刪改 */}
             <div className="space-y-3">
@@ -2414,6 +2587,32 @@ export default function App() {
               }}
             />
 
+            <EditableOptionManager
+              title="散步評估"
+              options={walkAssessmentOptions}
+              selected={editForm.walk_assessment}
+              accentClass="bg-[#7C5E44] text-white"
+              onToggle={(item, renamed) => {
+                if (renamed) {
+                  setEditForm((prev) => ({
+                    ...prev,
+                    walk_assessment: prev.walk_assessment.map((x) => (x === item ? renamed : x)),
+                  }));
+                } else {
+                  setEditForm((prev) => ({
+                    ...prev,
+                    walk_assessment: prev.walk_assessment.includes(item)
+                      ? prev.walk_assessment.filter((x) => x !== item)
+                      : [...prev.walk_assessment, item],
+                  }));
+                }
+              }}
+              onUpdateOptions={(updated) => {
+                setWalkAssessmentOptions(updated);
+                syncCustomOption('walk_assessments', updated);
+              }}
+            />
+
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-[#5C4938]">
@@ -2497,10 +2696,10 @@ export default function App() {
         </div>
       )}
 
-      {/* 新增/編輯毛孩彈窗（含安親／住宿選擇） */}
+      {/* 新增/編輯毛孩彈窗（支援選擇既有毛孩或建立新毛孩） */}
       {dogModalOpen && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <form onSubmit={handleSaveDog} className="bg-white w-full max-w-md rounded-3xl p-5 space-y-3.5 shadow-xl">
+          <form onSubmit={handleSaveDog} className="bg-white w-full max-w-md rounded-3xl p-5 space-y-3.5 shadow-xl max-h-[88vh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-extrabold text-[#4A3828]">{editingDog ? '編輯毛孩資料' : '新增毛孩'}</h3>
               <button type="button" onClick={() => setDogModalOpen(false)} className="p-1 text-[#8C6D53]">
@@ -2508,102 +2707,169 @@ export default function App() {
               </button>
             </div>
 
-            <div>
-              <label className="block text-xs font-bold text-[#5C4938] mb-1">本次服務類型 *</label>
-              <div className="grid grid-cols-2 gap-2">
+            {!editingDog && (
+              <div className="grid grid-cols-2 gap-1.5 bg-[#F2ECE1] p-1 rounded-xl">
                 <button
                   type="button"
-                  onClick={() => setDogForm({ ...dogForm, service_type: 'daycare' })}
-                  className={`py-2 rounded-xl text-xs font-extrabold border transition ${
-                    dogForm.service_type === 'daycare'
-                      ? 'bg-[#6B8E78] text-white border-[#6B8E78]'
-                      : 'bg-[#FAF7F2] text-[#5C4938] border-[#E3D7C6]'
+                  onClick={() => setDogModalTab('new')}
+                  className={`py-1.5 rounded-lg text-xs font-extrabold transition ${
+                    dogModalTab === 'new' ? 'bg-white text-[#4A3828] shadow-sm' : 'text-[#8C6D53]'
                   }`}
                 >
-                  安親
+                  建立新毛孩
                 </button>
                 <button
                   type="button"
-                  onClick={() => setDogForm({ ...dogForm, service_type: 'boarding' })}
-                  className={`py-2 rounded-xl text-xs font-extrabold border transition ${
-                    dogForm.service_type !== 'daycare'
-                      ? 'bg-[#7C5E44] text-white border-[#7C5E44]'
-                      : 'bg-[#FAF7F2] text-[#5C4938] border-[#E3D7C6]'
+                  onClick={() => setDogModalTab('existing')}
+                  className={`py-1.5 rounded-lg text-xs font-extrabold transition ${
+                    dogModalTab === 'existing' ? 'bg-white text-[#4A3828] shadow-sm' : 'text-[#8C6D53]'
                   }`}
                 >
-                  住宿
+                  選擇既有毛孩（{uniquePreviousDogs.length}）
                 </button>
               </div>
-            </div>
+            )}
 
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label className="block text-xs font-bold text-[#5C4938] mb-1">毛孩名字 *</label>
+            {!editingDog && dogModalTab === 'existing' ? (
+              <div className="space-y-2.5">
                 <input
                   type="text"
-                  required
-                  value={dogForm.name}
-                  onChange={(e) => setDogForm({ ...dogForm, name: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border border-[#D8C8B4] text-xs"
+                  value={existingSearch}
+                  onChange={(e) => setExistingSearch(e.target.value)}
+                  placeholder="搜尋毛孩名字、飼主姓名或末四碼..."
+                  className="w-full px-3 py-2 rounded-xl border border-[#D8C8B4] bg-[#FAF7F2] text-xs"
                 />
+                <div className="max-h-64 overflow-y-auto space-y-2">
+                  {filteredPreviousDogs.length === 0 ? (
+                    <div className="p-4 text-center text-xs text-[#8C6D53]">找不到符合的毛孩資料</div>
+                  ) : (
+                    filteredPreviousDogs.map((d) => (
+                      <button
+                        key={d.id}
+                        type="button"
+                        onClick={() => handleSelectExistingDog(d)}
+                        className="w-full text-left p-3 rounded-2xl border border-[#E3D7C6] bg-[#FAF7F2] hover:bg-[#EFE7DC] transition space-y-1"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-extrabold text-[#4A3828]">
+                            {d.name} <span className="font-normal text-[#8C6D53]">（{d.breed || '未填品種'}）</span>
+                          </span>
+                          <span className="text-[10px] text-[#7C5E44] font-bold">帶入資料 →</span>
+                        </div>
+                        <div className="text-[11px] text-[#8C6D53]">
+                          飼主：{d.owner_name}（末四碼 {d.owner_phone_last4}）
+                        </div>
+                        {(d.last_daycare_assessment?.length > 0 || d.last_suggested_hours) && (
+                          <div className="text-[10px] text-[#4E6E5A] font-bold">
+                            上次安親：{d.last_daycare_assessment?.join('、') || '已評估'}
+                            {d.last_suggested_hours ? `（建議 ${d.last_suggested_hours} 小時）` : ''}
+                          </div>
+                        )}
+                      </button>
+                    ))
+                  )}
+                </div>
               </div>
-              <div>
-                <label className="block text-xs font-bold text-[#5C4938] mb-1">品種</label>
-                <input
-                  type="text"
-                  value={dogForm.breed}
-                  onChange={(e) => setDogForm({ ...dogForm, breed: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border border-[#D8C8B4] text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-[#5C4938] mb-1">房號/區域</label>
-                <input
-                  type="text"
-                  value={dogForm.room}
-                  onChange={(e) => setDogForm({ ...dogForm, room: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border border-[#D8C8B4] text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-[#5C4938] mb-1">飼主姓名 *</label>
-                <input
-                  type="text"
-                  required
-                  value={dogForm.owner_name}
-                  onChange={(e) => setDogForm({ ...dogForm, owner_name: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border border-[#D8C8B4] text-xs"
-                />
-              </div>
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-[#5C4938] mb-1">飼主手機末四碼（專屬連結驗證密碼）*</label>
-              <input
-                type="tel"
-                maxLength={4}
-                required
-                value={dogForm.owner_phone_last4}
-                onChange={(e) => setDogForm({ ...dogForm, owner_phone_last4: e.target.value })}
-                placeholder="例如：8821"
-                className="w-full px-3 py-2 rounded-xl border border-[#D8C8B4] text-xs"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-[#5C4938] mb-1">特殊照護叮嚀</label>
-              <textarea
-                rows={2}
-                value={dogForm.care_notes}
-                onChange={(e) => setDogForm({ ...dogForm, care_notes: e.target.value })}
-                placeholder="例如：對特定聲音敏感、需拌藥、低壓散步節奏..."
-                className="w-full px-3 py-2 rounded-xl border border-[#D8C8B4] text-xs"
-              />
-            </div>
-            <button
-              type="submit"
-              className="w-full py-3 rounded-2xl bg-[#7C5E44] text-white text-xs font-extrabold hover:bg-[#654B35]"
-            >
-              儲存資料
-            </button>
+            ) : (
+              <>
+                <div>
+                  <label className="block text-xs font-bold text-[#5C4938] mb-1">本次服務類型 *</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setDogForm({ ...dogForm, service_type: 'daycare' })}
+                      className={`py-2 rounded-xl text-xs font-extrabold border transition ${
+                        dogForm.service_type === 'daycare'
+                          ? 'bg-[#6B8E78] text-white border-[#6B8E78]'
+                          : 'bg-[#FAF7F2] text-[#5C4938] border-[#E3D7C6]'
+                      }`}
+                    >
+                      安親
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDogForm({ ...dogForm, service_type: 'boarding' })}
+                      className={`py-2 rounded-xl text-xs font-extrabold border transition ${
+                        dogForm.service_type !== 'daycare'
+                          ? 'bg-[#7C5E44] text-white border-[#7C5E44]'
+                          : 'bg-[#FAF7F2] text-[#5C4938] border-[#E3D7C6]'
+                      }`}
+                    >
+                      住宿
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-xs font-bold text-[#5C4938] mb-1">毛孩名字 *</label>
+                    <input
+                      type="text"
+                      required
+                      value={dogForm.name}
+                      onChange={(e) => setDogForm({ ...dogForm, name: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-[#D8C8B4] text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-[#5C4938] mb-1">品種</label>
+                    <input
+                      type="text"
+                      value={dogForm.breed}
+                      onChange={(e) => setDogForm({ ...dogForm, breed: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-[#D8C8B4] text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-[#5C4938] mb-1">房號/區域</label>
+                    <input
+                      type="text"
+                      value={dogForm.room}
+                      onChange={(e) => setDogForm({ ...dogForm, room: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-[#D8C8B4] text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-[#5C4938] mb-1">飼主姓名 *</label>
+                    <input
+                      type="text"
+                      required
+                      value={dogForm.owner_name}
+                      onChange={(e) => setDogForm({ ...dogForm, owner_name: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-[#D8C8B4] text-xs"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#5C4938] mb-1">飼主手機末四碼（專屬連結驗證密碼）*</label>
+                  <input
+                    type="tel"
+                    maxLength={4}
+                    required
+                    value={dogForm.owner_phone_last4}
+                    onChange={(e) => setDogForm({ ...dogForm, owner_phone_last4: e.target.value })}
+                    placeholder="例如：8821"
+                    className="w-full px-3 py-2 rounded-xl border border-[#D8C8B4] text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#5C4938] mb-1">特殊照護叮嚀</label>
+                  <textarea
+                    rows={2}
+                    value={dogForm.care_notes}
+                    onChange={(e) => setDogForm({ ...dogForm, care_notes: e.target.value })}
+                    placeholder="例如：對特定聲音敏感、需拌藥、低壓散步節奏..."
+                    className="w-full px-3 py-2 rounded-xl border border-[#D8C8B4] text-xs"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="w-full py-3 rounded-2xl bg-[#7C5E44] text-white text-xs font-extrabold hover:bg-[#654B35]"
+                >
+                  {editingDog ? '儲存修改' : '建立本次獨立資料'}
+                </button>
+              </>
+            )}
           </form>
         </div>
       )}
@@ -2639,7 +2905,7 @@ export default function App() {
   );
 }
 
-// 飼主時間軸元件
+// 飼主時間軸元件（含「有無喝水、有無吃零食、有無吃飯、休息狀況、散步狀況」總覽摘要）
 function OwnerTimelineView({
   dog,
   logs,
@@ -2712,11 +2978,26 @@ function OwnerTimelineView({
     const hasMlInput = targetLogs.some(
       (l) => l.drink_ml !== '' && l.drink_ml !== null && l.drink_ml !== undefined && Number(l.drink_ml) > 0
     );
+    const hasWater =
+      targetLogs.some((l) => l.drink_status && l.drink_status !== '未喝水') || hasMlInput;
+    const hasMeal =
+      targetLogs.some((l) => l.eat_status && l.eat_status !== '沒吃') || hasGramsInput;
+    const hasSnack = targetLogs.some((l) => l.snack_status && l.snack_status !== '未吃零食');
+    const restList = Array.from(new Set(targetLogs.map((l) => l.rest_status).filter(Boolean)));
+    const walkList = Array.from(
+      new Set(targetLogs.flatMap((l) => (Array.isArray(l.walk_assessment) ? l.walk_assessment : [])))
+    );
+
     return {
       totalGrams: targetLogs.reduce((acc, l) => acc + (Number(l.eat_grams) || 0), 0),
       totalMl: targetLogs.reduce((acc, l) => acc + (Number(l.drink_ml) || 0), 0),
       hasGramsInput,
       hasMlInput,
+      hasWater,
+      hasMeal,
+      hasSnack,
+      restList,
+      walkList,
       totalPee: targetLogs.reduce((acc, l) => acc + (Array.isArray(l.pee_records) ? l.pee_records.length : 0), 0),
       totalPoop: targetLogs.reduce((acc, l) => acc + (Array.isArray(l.poop_records) ? l.poop_records.length : 0), 0),
     };
@@ -2764,6 +3045,21 @@ function OwnerTimelineView({
                 <div className="p-2.5 rounded-2xl bg-[#FAF7F2] text-center border border-[#EAE0D2]">
                   <div className="text-[10px] text-[#8C6D53]">大便次數</div>
                   <div className="text-sm font-extrabold text-[#4A3828] mt-0.5">{summaryStats.totalPoop}次</div>
+                </div>
+              </div>
+
+              <div className="p-3 rounded-2xl bg-[#FAF7F2] border border-[#EAE0D2] text-xs space-y-1.5 text-[#4A3828]">
+                <div className="font-extrabold text-[#7C5E44]">📋 本次照護重點摘要</div>
+                <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+                  <div>💧 喝水：<strong>{summaryStats.hasWater ? '有' : '尚無'}</strong></div>
+                  <div>🦴 零食：<strong>{summaryStats.hasSnack ? '有' : '尚無'}</strong></div>
+                  <div>🍚 吃飯：<strong>{summaryStats.hasMeal ? '有' : '尚無'}</strong></div>
+                </div>
+                <div className="text-[11px]">
+                  😴 休息狀況：{summaryStats.restList.length > 0 ? summaryStats.restList.join('、') : '尚無紀錄'}
+                </div>
+                <div className="text-[11px]">
+                  🐾 散步狀況：{summaryStats.walkList.length > 0 ? summaryStats.walkList.join('、') : '尚無紀錄'}
                 </div>
               </div>
             </>
@@ -2880,12 +3176,23 @@ function OwnerTimelineView({
                       💧 {log.drink_status ? `${log.drink_status}` : '喝水紀錄'}{log.drink_ml > 0 ? ` (${log.drink_ml}ml)` : ''}
                     </span>
                   )}
+                  {log.snack_status && (
+                    <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#F7ECEA] text-[#9E5B53] font-bold">
+                      🦴 {log.snack_status}
+                    </span>
+                  )}
+                  {log.rest_status && (
+                    <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#EDF3EF] text-[#4E6E5A] font-bold">
+                      😴 {log.rest_status}
+                    </span>
+                  )}
                 </div>
 
                 {((log.pee_records && log.pee_records.length > 0) ||
                   (log.poop_records && log.poop_records.length > 0) ||
                   (log.special_care && log.special_care.length > 0) ||
                   (log.daycare_assessment && log.daycare_assessment.length > 0) ||
+                  (log.walk_assessment && log.walk_assessment.length > 0) ||
                   log.suggested_next_hours) && (
                   <div className="p-2.5 rounded-2xl bg-[#FAF7F2] text-xs space-y-1 text-[#5C4938]">
                     {log.pee_records?.length > 0 && (
@@ -2901,6 +3208,11 @@ function OwnerTimelineView({
                       <div className="text-[#4E6E5A] font-bold">
                         📌 安親評估：{log.daycare_assessment?.join('、') || '已記錄'}
                         {log.suggested_next_hours ? `（下次建議 ${log.suggested_next_hours} 小時）` : ''}
+                      </div>
+                    )}
+                    {log.walk_assessment?.length > 0 && (
+                      <div className="text-[#7C5E44] font-bold">
+                        🐾 散步評估：{log.walk_assessment.join('、')}
                       </div>
                     )}
                   </div>
